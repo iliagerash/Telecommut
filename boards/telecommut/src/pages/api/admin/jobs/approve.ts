@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
 import { jobs } from "@/db/schema";
 import { readEnv } from "@/lib/env";
@@ -18,7 +18,7 @@ function parseIds(formData: FormData): number[] {
 }
 
 export const POST: APIRoute = async ({ request, locals }) => {
-  const session = await getAuth(locals).api.getSession({ headers: request.headers });
+  const session = await getSession(request);
   if (!session?.session?.id || !session.user?.id) {
     return new Response(null, { status: 302, headers: { location: "/auth/login?next=/admin/jobs" } });
   }

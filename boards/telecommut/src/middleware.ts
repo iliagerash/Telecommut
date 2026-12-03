@@ -1,20 +1,9 @@
 import { defineMiddleware } from "astro:middleware";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { readBool } from "@/lib/env";
 import { getAllowedRolesForPath, hasRoleAccess, resolveUserRoleFromRecord } from "@/auth/authorization";
 import { logError, logInfo } from "@/services/observability/logger";
-
-async function getSession(request: Request, locals: App.Locals) {
-  try {
-    const auth = getAuth(locals);
-    return await auth.api.getSession({
-      headers: request.headers,
-    });
-  } catch {
-    return null;
-  }
-}
 
 const JOB_AGGREGATOR_BOTS = [
   "Jobrapido",
@@ -71,10 +60,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
   try {
     const allowedRoles = getAllowedRolesForPath(context.url.pathname);
     if (allowedRoles) {
-      const session = await getSession(context.request, context.locals);
+      const session = await getSession(context.request);
       if (!session?.session?.id) {
         const next = encodeURIComponent(context.url.pathname);
         return context.redirect(`/auth/login?next=${next}`, 302);
+      }
+
+      if (!session.user.onboardedAt) {
+        return context.redirect(`/auth/welcome?next=${encodeURIComponent(context.url.pathname)}`, 302);
       }
 
       const userRecord = session.user as Record<string, unknown>;

@@ -1,9 +1,5 @@
 export { sendMail } from "@/services/mail/send";
-export {
-  contactTemplate,
-  resetPasswordTemplate,
-  verifyEmailTemplate,
-} from "@/services/mail/templates";
+export { contactTemplate, loginTemplate } from "@/services/mail/templates";
 export type {
   AuthTemplatePayload,
   ContactTemplatePayload,

@@ -1,0 +1,49 @@
+---
+/**
+ * /auth/verify?token=…: the magic link lands here. GET only shows a button; the POST uses up the link,
+ * so mail scanners that open links can't burn it before the person clicks.
+ */
+import { consumeLoginToken, findOrCreateUser, peekLoginLink, sameOrigin, startSession } from "@/auth";
+import PublicLayout from "@/layouts/PublicLayout.astro";
+
+export const prerender = false;
+
+Astro.response.headers.set("Cache-Control", "no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow");
+
+let token = Astro.url.searchParams.get("token") ?? "";
+let email: string | null = null;
+
+if (Astro.request.method === "POST") {
+  if (!sameOrigin(Astro.request)) return new Response("Forbidden", { status: 403 });
+  token = String((await Astro.request.formData().catch(() => new FormData())).get("token") ?? "");
+  const login = token ? await consumeLoginToken(token) : null;
+  if (login) {
+    const user = await findOrCreateUser({ email: login.email });
+    await startSession(Astro.cookies, user.id);
+    return Astro.redirect(user.onboardedAt ? login.next : `/auth/welcome?next=${encodeURIComponent(login.next)}`, 303);
+  }
+} else if (token) {
+  email = (await peekLoginLink(token))?.email ?? null;
+}
+---
+
+<PublicLayout title="Sign in" robots="noindex,nofollow">
+  <section class="glass-panel mx-auto w-full max-w-xl rounded-3xl border p-6 shadow-sm md:p-8">
+    <h1 class="text-3xl font-semibold tracking-tight">Sign in</h1>
+    {email ? (
+      <form method="post" class="mt-4 space-y-4">
+        <p>Continue as <strong>{email}</strong>.</p>
+        <input type="hidden" name="token" value={token} />
+        <button type="submit" class="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90">
+          Sign in
+        </button>
+      </form>
+    ) : (
+      <>
+        <p class="mt-4 rounded-xl border border-destructive px-4 py-3 text-sm">This link is invalid, expired or already used.</p>
+        <p class="mt-4"><a class="underline" href="/auth/login">Get a new sign-in link</a></p>
+      </>
+    )}
+  </section>
+</PublicLayout>

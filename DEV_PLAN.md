@@ -2,7 +2,7 @@
 
 The work plan for **telecommut.com**, the one board that is **already Astro** (Astro 6 SSR on `@astrojs/node`, pm2, MariaDB via Drizzle). The platform plan is `~/Work/JOB_BOARDS_PLAN.md` (**JBP §n**; the board's case study is §16.4). The reference for the platform pieces (page cache, ad gate, traffic, admin, ops, importer) is `~/Work/JobLocator` (`DEV_PLAN.md` there, JBP §18); JobDE and UJob show a finished second repo.
 
-**Approach (JBP §2, §16.4: "ported in place"):** this is not a copy of JobLocator. The existing app (pages, components, auth, resumes, moderation, services) stays and is ported; the platform pieces are copied from JobLocator **as folders** into the standard layout (`packages/core`, `packages/traffic`, `packages/db`, `boards/telecommut`, `ops/`), so later ports are a diff. Tailwind and better-auth stay (JBP §2: Logins, CSS).
+**Approach (JBP §2, §16.4: "ported in place"):** this is not a copy of JobLocator. The existing app (pages, components, auth, resumes, moderation, services) stays and is ported; the platform pieces are copied from JobLocator **as folders** into the standard layout (`packages/core`, `packages/traffic`, `packages/db`, `boards/telecommut`, `ops/`), so later ports are a diff. Tailwind stays (JBP §2: CSS); logins moved to the platform's magic link + Google (owner, 2026-12-04).
 
 **Working rules (owner):** progress indicators on long scripts; never print `.env` values; the owner runs imports, production migrations and `wrangler secret put`; stop dev servers after tests; commits: one one-line message, the owner commits.
 
@@ -13,13 +13,13 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 | Source | `~/Work/Telecommut` (git, GitHub `iliagerash/Telecommut` after the rename, was `telecommut.com`; HEAD `cc341b8`); production `178.156.183.172` (pm2, nginx, ~146 MB RAM) |
 | Stack today | Astro 6 + `@astrojs/node`, React 19 islands (15 `.tsx`, ~1.7k lines, five islands), Tailwind 4 + shadcn/Radix, Tiptap, better-auth 1.4 (bcrypt, Mailgun mails), Drizzle `mysql-core`; ~13k lines in `src/`, 4.4k in `scripts/`, 16 test files |
 | Traffic | ~4–6k requests a day; ~3 sign-ups a month |
-| Data (MariaDB, 107 MB) | ~3.1k live jobs, `resumes` 17.8k, `auth_users`/`auth_accounts` 41.5k, `job_removals` 30.7k, `cloudflare_events` 5.8k; empty: `subscriptions`, `subscription_items`, `seo_pages`, `app_meta` |
+| Data (MariaDB, 107 MB) | ~3.1k live jobs, `resumes` 17.8k, `auth_users`/`auth_accounts` 41.5k (accounts only needed for the passwords, which are not migrated), `job_removals` 30.7k, `cloudflare_events` 5.8k; empty: `subscriptions`, `subscription_items`, `seo_pages`, `app_meta` |
 | Files | candidate photos 272 MB (12.6k), employer logos 26 MB (1.6k), served by `/images/[...path]` from disk → R2 |
 | Parser | DBs `usa` (id 1, USD) and `canada` (id 2, CAD); destination `telecommut.com`; import quota `AGG_IMPORT_MIN/MAX` per run; parser user `telecommut` (owner creates it, granted on `usa` and `canada` only) |
 | Categories | 16 own categories (`categories` table: slug, meta title, page text, icon), mapped by `CATEGORY_MAP` (company industry) and `POSITION_MAP` (title keywords) in `scripts/import.mjs` |
 | D1, R2 | `telecommut` (no jurisdiction decision yet, see §4), WAF none (single zone, no subdomains); R2 `telecommut-files` (EU) + `telecommut-logos`; queue none unless CV parsing is added |
 | Operator | Rekrut LTD, England and Wales; support `support@telecommut.com` |
-| Auth | better-auth email + password (Laravel bcrypt `$2y$` hashes verified with `bcryptjs`), email verification, reset by email; roles `candidate`, `employer`, `admin` |
+| Auth | was: better-auth email + password (bcrypt). Now: magic link + Google (Stage 1). Roles `candidate`, `employer`, `admin` kept in `auth_users.role` |
 | Ad gate | already in `src/middleware.ts` (aggregator UAs, AS32934/AS16509 via `X-Client-ASN`, no ads on `/jobs/*` and `/categories/*` without referrer or `utm_source`) → becomes the §7.2 groups config in `packages/traffic` |
 
 ## 2. Stages
@@ -38,13 +38,13 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 - [x] **Layout:** pnpm workspace, the app in `boards/telecommut/` (a single-board repo: no `packages/core`; the shared pieces arrive as `packages/traffic` in Stage 2), `packages/db/migrations`, old scripts in `ops/legacy/`. The Node version stays on the branch `node-final` (hotfixes for the current host go there).
 - [x] **Adapter:** Astro 7 + `@astrojs/cloudflare`; `wrangler.jsonc` has the bindings DB (`telecommut`, id `PENDING-telecommut`), FILES (R2 `telecommut-files`), EMAIL, and routes apex + www. Settings are read with `lib/env.ts` (`cloudflare:workers` env; `.dev.vars` locally).
 - [x] **D1:** `schema.ts` ported to `sqlite-core` (timestamps are epoch seconds, booleans 0/1); unused tables and columns dropped (`app_meta`, `seo_pages`, `subscriptions*`, `cloudflare_events`, `direct_traffic`, Stripe columns, `remember_token`); indexes on `jobs` and `resumes` added; one migration `0000_init.sql`. `affectedRows` → `changedRows()`, raw SQL → drizzle.
-- [x] **better-auth on D1** (sqlite adapter). Passwords: Laravel `$2y$` bcrypt hashes still verify (`bcryptjs`); new and reset passwords use better-auth's own hash (no rehash on login).
+- [x] **Auth (owner, 2026-12-04): the platform's login instead of better-auth:** magic link + Google (as JobLocator), cookie sessions (`src/auth/index.ts`; `getSession(request)`), tables `sessions` and `login_tokens` (hashes only), `auth_users` gains `google_sub`, `last_login_at`, `onboarded_at`; `auth_accounts`, `auth_sessions`, `auth_verifications` are gone. Pages: `/auth/login` (one page for sign-in and sign-up; `/auth/register` redirects), `/auth/email`, `/auth/verify` (confirm button, link used on POST), `/auth/google[-callback]`, `/auth/welcome` (first sign-in: candidate or employer), `/auth/logout`. **No passwords anywhere:** the `bcryptjs`, `better-auth` dependencies, the password forms, reset and verify-email pages are removed; the help FAQ is rewritten. A user is matched by email (Google by `google_sub`, then email).
 - [x] **Mail:** the Cloudflare `EMAIL` binding (`services/mail/send.ts`, `sendMail`), printed to the console in dev; Mailgun removed. The sender domain needs Email Routing/Service set up on the zone (owner).
 - [x] **Images:** `/images/candidates|employers/*` read from and written to R2 (same URLs and keys).
 - [x] **IndexNow:** `lib/indexnow.ts` + `/indexnow-key.txt` (secret `INDEXNOW_KEY`); the Google Indexing and Bing code is gone.
 - [x] **Removed for Stage 2:** admin Traffic and SEO pages (nginx-log based; replaced by `packages/traffic` and the SEO check), `scripts` GA. The in-memory rate limiter stays until the Rate Limiting binding (Stage 2).
 - [x] **Tests:** Miniflare D1/R2 per test file (`tests/setup.ts`, stub for `cloudflare:workers`); 37 pass, `astro check` 0 errors, eslint clean, `wrangler deploy --dry-run` OK. Checked on a local D1 with `astro dev`: sign-up, sign-in, protected pages, photo upload and serving from R2, job create, sign-out.
-- [ ] **Owner:** `node ops/d1-create.mjs` equivalent for now: `pnpm exec wrangler d1 create telecommut --location wnam` and put the id in `wrangler.jsonc`; `wrangler r2 bucket create telecommut-files` (answer No to "add to config"); Email Service for `no-reply@telecommut.com`; secrets `BETTER_AUTH_SECRET`, `INDEXNOW_KEY`; the plain vars (they are not in `wrangler.jsonc` yet: add a `vars` block or `--var` at deploy when the ops scripts come in Stage 2).
+- [ ] **Owner:** D1 `telecommut` created (id in `wrangler.jsonc`, 2026-12-04); still to do: `wrangler r2 bucket create telecommut-files` (answer No to "add to config"); Email Service for `no-reply@telecommut.com`; secrets `INTERNAL_API_TOKEN`, `INDEXNOW_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; the plain vars (they are not in `wrangler.jsonc` yet: add a `vars` block or `--var` at deploy when the ops scripts come in Stage 2).
 
 ### Stage 2: platform pieces from JobLocator
 
@@ -58,7 +58,7 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 ### Stage 3: importer and the Laravel-free migration
 
 - [ ] **Importer:** `scripts/import.mjs` → `ops/import.mjs` on the runner pattern (parser `usa` + `canada`, `AGG_*` env, drip every 30 min, backfill mode, category mapping kept as is, logos downloaded to R2, IndexNow of new URLs, write-back of the exported marker, tag purge). Keep the custom parts (`CATEGORY_MAP`, `POSITION_MAP`, contract normalization, per-country currency, `AGG_IMAGE_URL`); take JobLocator's `ops/lib/*` for the D1 HTTP calls, batching and progress. Crontab offsets for this board: choose after JobDE/UJob/JobLocator (taken: :03/:33, :07/:37, :18/:48 → e.g. `:12/:42`).
-- [ ] **`ops/migrate-mysql.mjs`** (MariaDB → D1, replaces `migrate-data.mjs` for this purpose): jobs with ids, categories, countries, contracts, `job_logos`, `job_removals`, `auth_users` + `auth_accounts` (**ids and bcrypt hashes kept**), resumes, then photos and logos to R2. Skip `auth_sessions` (everyone signs in again), `auth_verifications`, `cloudflare_events`, `direct_traffic`, empty tables. Progress, dry run, row-count report; test on a local D1 first (as for JobDE).
+- [ ] **`ops/migrate-mysql.mjs`** (MariaDB → D1, replaces `migrate-data.mjs` for this purpose): jobs with ids, categories, countries, contracts, `job_logos`, `job_removals`, `auth_users` (**ids kept**; `onboarded_at` set to the migration time so nobody lands on the welcome page; no accounts or password hashes), resumes, then photos and logos to R2. Skip `auth_sessions` and `auth_accounts` (everyone signs in again, by email link), `auth_verifications`, `cloudflare_events`, `direct_traffic`, empty tables. Progress, dry run, row-count report; test on a local D1 first (as for JobDE).
 - [ ] **Counts to compare** with MariaDB, and the R2 file counts (12.6k + 1.6k).
 
 ### Stage 4: brand, legal, launch
@@ -70,7 +70,7 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 
 ## 3. Sweeps before porting (JBP §17)
 
-- **`.env` keys** (names only): `PUBLIC_APP_URL`, `SHOW_ADS`, `MAIN_DOMAIN`, `PUBLIC_GA_MEASUREMENT_ID` (drop, GA), `DATABASE_URL` (drop, D1), `BETTER_AUTH_*` (secret/var), `MAILGUN_*` (secret; keep Mailgun or move to the platform mailer), `CONTACT_INBOX` (→ `CONTACT_EMAIL`), `AGG_*` (runner only), `SITEMAP_*` (drop), `GOOGLE_SERVICE_*` and `BING_API_KEY` (drop: no Google Indexing API, no Bing key), `RESUBMIT_START`, `JOBS_THRESHOLD` (drop with the resubmit scripts), `CLOUDFLARE_API_KEY`/`CLOUDFLARE_ZONE_ID` (drop: the `CF_*` tokens and the stored zone id), `GEOIP_ENDPOINT` (drop: `request.cf`).
+- **`.env` keys** (names only): `PUBLIC_APP_URL`, `SHOW_ADS`, `MAIN_DOMAIN`, `PUBLIC_GA_MEASUREMENT_ID` (drop, GA), `DATABASE_URL` (drop, D1), `BETTER_AUTH_*` (drop: no better-auth), `MAILGUN_*` (secret; keep Mailgun or move to the platform mailer), `CONTACT_INBOX` (→ `CONTACT_EMAIL`), `AGG_*` (runner only), `SITEMAP_*` (drop), `GOOGLE_SERVICE_*` and `BING_API_KEY` (drop: no Google Indexing API, no Bing key), `RESUBMIT_START`, `JOBS_THRESHOLD` (drop with the resubmit scripts), `CLOUDFLARE_API_KEY`/`CLOUDFLARE_ZONE_ID` (drop: the `CF_*` tokens and the stored zone id), `GEOIP_ENDPOINT` (drop: `request.cf`).
 - **Scripts:** `import` (port), `daily`/`weekly`/`process` (port as tasks), `sitemap` (dynamic routes), `analyze`/`cloudflare` (→ JBP §8), `google`/`bing`/`seo`/`reindex` (decide: the manual ones the owner still runs, e.g. `reindex bing`; the rest dropped), `migrate-data` (one-off, replaced).
 - **Shell history on the host** (read-only, only if the owner allows SSH) to see which of these are still run by hand.
 
@@ -79,7 +79,7 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 - **Brand (owner, 2026-12-04): keep the current brand;** create the missing pieces from it (square/maskable icons, `og.jpg`, dark logo if needed).
 - **D1 (owner, 2026-12-04): US**, the board targets the US and Canada: no EU jurisdiction (`--location wnam`-style hint only), R2 `telecommut-files` likewise not EU.
 - **Mail (owner, 2026-12-04): move to the Cloudflare mailer** (as JobLocator `mail.ts`); Mailgun goes.
-- **Logins:** keep email + password with better-auth (JBP §2) and add Google, or keep password only? (Magic link is not planned here.)
+- **Logins (owner, 2026-12-04): switched to magic link + Google** like the other boards; passwords are dropped. Needs the Google Cloud OAuth client for telecommut.com (redirect `https://telecommut.com/auth/google-callback`) → `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`.
 - **Resumes:** all pages need a verified login today (matches the platform rule); keep as is.
 - **Parser user** `telecommut` (owner is creating it) on `usa` and `canada`; root `.env` with the `CF_*` tokens (copy from JobLocator, account-wide) and `INTERNAL_API_TOKEN`, `INDEXNOW_KEY`.
 - **GitHub (owner, 2026-12-04):** repo renamed to `iliagerash/Telecommut`, folder moved to `~/Work/Telecommut`; run `git remote set-url origin git@github.com:iliagerash/Telecommut.git`.

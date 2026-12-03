@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { and, eq } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
 import { authUsers, jobs, resumes } from "@/db/schema";
 import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
@@ -9,7 +9,7 @@ import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapt
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, locals }) => {
-  const session = await getAuth(locals).api.getSession({ headers: request.headers });
+  const session = await getSession(request);
   if (!session?.session?.id || !session.user?.id) {
     return new Response(null, { status: 302, headers: { location: "/auth/login?next=/admin/users" } });
   }

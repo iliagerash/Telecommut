@@ -9,6 +9,10 @@ export const authUsers = sqliteTable(
     role: text("role").notNull().default("candidate"),
     emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
     emailVerifiedAt: integer("email_verified_at", { mode: "timestamp" }),
+    googleSub: text("google_sub"),
+    lastLoginAt: integer("last_login_at", { mode: "timestamp" }),
+    /** Set when the welcome step (role choice) is done; null for a brand-new account. */
+    onboardedAt: integer("onboarded_at", { mode: "timestamp" }),
     image: text("image"),
     candidateName: text("candidate_name").notNull().default(""),
     candidatePhone: text("candidate_phone").notNull().default(""),
@@ -26,56 +30,9 @@ export const authUsers = sqliteTable(
   },
   (table) => [
     uniqueIndex("auth_users_email_unique").on(table.email),
+    uniqueIndex("auth_users_google_sub_unique").on(table.googleSub),
   ],
 );
-
-export const authSessions = sqliteTable(
-  "auth_sessions",
-  {
-    id: text("id").primaryKey(),
-    userId: integer("user_id").notNull(),
-    token: text("token").notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
-    ipAddress: text("ip_address"),
-    userAgent: text("user_agent"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => [
-    uniqueIndex("auth_sessions_token_unique").on(table.token),
-  ],
-);
-
-export const authAccounts = sqliteTable(
-  "auth_accounts",
-  {
-    id: text("id").primaryKey(),
-    userId: integer("user_id").notNull(),
-    accountId: text("account_id").notNull(),
-    providerId: text("provider_id").notNull(),
-    accessToken: text("access_token"),
-    refreshToken: text("refresh_token"),
-    idToken: text("id_token"),
-    accessTokenExpiresAt: integer("access_token_expires_at", { mode: "timestamp" }),
-    refreshTokenExpiresAt: integer("refresh_token_expires_at", { mode: "timestamp" }),
-    scope: text("scope"),
-    password: text("password"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => [
-    uniqueIndex("auth_accounts_provider_account_unique").on(table.providerId, table.accountId),
-  ],
-);
-
-export const authVerifications = sqliteTable("auth_verifications", {
-  id: text("id").primaryKey(),
-  identifier: text("identifier").notNull(),
-  value: text("value").notNull(),
-  expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
-  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-});
 
 export const categories = sqliteTable("categories", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -193,3 +150,30 @@ export const jobLogos = sqliteTable("job_logos", {
   createdAt: integer("created_at", { mode: "timestamp" }),
   updatedAt: integer("updated_at", { mode: "timestamp" }),
 });
+
+/** Cookie sessions: only the SHA-256 of the token is stored. */
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    idHash: text("id_hash").primaryKey(),
+    userId: integer("user_id").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [index("sessions_user").on(table.userId)],
+);
+
+/** Magic links: valid 15 minutes, usable once; only the token's hash is stored. */
+export const loginTokens = sqliteTable(
+  "login_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    email: text("email").notNull(),
+    nextPath: text("next_path"),
+    ipHash: text("ip_hash"),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp" }),
+  },
+  (table) => [index("login_tokens_email").on(table.email, table.createdAt), index("login_tokens_ip").on(table.ipHash, table.createdAt)],
+);

@@ -1,5 +1,5 @@
 ---
-// Any element with data-logout signs the user out (better-auth endpoint), then goes home.
+// Any element with data-logout signs the user out (POST /auth/logout), then goes home.
 // `data-menu` <details> elements close on an outside click.
 ---
 
@@ -12,7 +12,7 @@
     const button = target && target.closest("[data-logout]");
     if (!button) return;
     event.preventDefault();
-    fetch("/api/auth/sign-out", {
+    fetch("/auth/logout", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",

@@ -1,30 +1,27 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  resetPasswordTemplate,
-  verifyEmailTemplate,
-} from "../src/services/mail/templates";
+import { loginTemplate } from "../src/services/mail/templates";
 
 const payload = {
   appName: "Telecommut",
-  actionUrl: "https://telecommut.example/action",
+  actionUrl: "https://telecommut.example/auth/verify?token=abc",
   recipientEmail: "user@example.com",
+  minutes: 15,
 };
 
 describe("auth mail templates", () => {
-  it("renders verify-email template", () => {
-    const template = verifyEmailTemplate(payload);
+  it("renders the sign-in link template", () => {
+    const template = loginTemplate(payload);
 
-    expect(template.subject).toMatch(/verify your email/i);
+    expect(template.subject).toMatch(/sign-in link/i);
     expect(template.text).toContain(payload.actionUrl);
-    expect(template.html).toContain(payload.actionUrl);
+    expect(template.html).toContain("token=abc");
+    expect(template.text).toContain("15 minutes");
   });
 
-  it("renders reset-password template", () => {
-    const template = resetPasswordTemplate(payload);
+  it("escapes the link in html", () => {
+    const template = loginTemplate({ ...payload, actionUrl: 'https://x.example/?a="1"&b=2' });
 
-    expect(template.subject).toMatch(/reset your password/i);
-    expect(template.text).toContain(payload.actionUrl);
-    expect(template.html).toContain(payload.actionUrl);
+    expect(template.html).toContain("&quot;1&quot;&amp;b=2");
   });
 });

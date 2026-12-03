@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
 import { authUsers } from "@/db/schema";
 import { deleteMedia, extractMediaKeyFromUrl } from "@/services/profile/images";
@@ -9,8 +9,7 @@ import { deleteMedia, extractMediaKeyFromUrl } from "@/services/profile/images";
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, locals }) => {
-  const auth = getAuth(locals);
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSession(request);
   if (!session?.session?.id || !session.user?.id) {
     return new Response(JSON.stringify({ message: "Unauthorized" }), {
       status: 401,

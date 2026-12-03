@@ -1,7 +1,7 @@
 ---
 import { asc, eq } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import JobEditorForm from "@/components/jobs/JobEditorForm.astro";
 import { getRequestDb } from "@/db/request";
 import { authUsers, categories, contracts, countries, countryGroups } from "@/db/schema";
@@ -10,9 +10,7 @@ import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapt
 
 export const prerender = false;
 
-const session = await getAuth(Astro.locals).api.getSession({
-  headers: Astro.request.headers,
-});
+const session = await getSession(Astro.request);
 
 if (!session?.session?.id || !session.user?.id) {
   return Astro.redirect("/auth/login?next=/app/jobs/create", 302);

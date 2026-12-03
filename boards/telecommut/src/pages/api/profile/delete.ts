@@ -1,16 +1,15 @@
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
-import { authAccounts, authSessions, authUsers, authVerifications, jobs, resumes } from "@/db/schema";
+import { authUsers, jobs, loginTokens, resumes, sessions } from "@/db/schema";
 import { deleteMedia, extractMediaKeyFromUrl } from "@/services/profile/images";
 
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, locals }) => {
-  const auth = getAuth(locals);
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await getSession(request);
   if (!session?.session?.id || !session.user?.id) {
     return new Response(JSON.stringify({ message: "Unauthorized" }), {
       status: 401,
@@ -30,10 +29,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   await db.delete(resumes).where(eq(resumes.userId, userId));
   await db.delete(jobs).where(eq(jobs.userId, userId));
-  await db.delete(authAccounts).where(eq(authAccounts.userId, userId));
-  await db.delete(authSessions).where(eq(authSessions.userId, userId));
+  await db.delete(sessions).where(eq(sessions.userId, userId));
   if (email.length > 0) {
-    await db.delete(authVerifications).where(eq(authVerifications.identifier, email));
+    await db.delete(loginTokens).where(eq(loginTokens.email, email));
   }
   await db.delete(authUsers).where(eq(authUsers.id, userId));
 

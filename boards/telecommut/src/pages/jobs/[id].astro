@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 
 import AdMiddle from "@/components/ads/AdMiddle.astro";
 import AdTop from "@/components/ads/AdTop.astro";
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
 import { authUsers, categories, contracts, countries, countryGroups, jobRemovals, jobs } from "@/db/schema";
 import PublicLayout from "@/layouts/PublicLayout.astro";
@@ -25,7 +25,7 @@ if (!Number.isFinite(parsedId) || parsedId <= 0) {
 const db = getRequestDb(Astro.locals);
 const [countryGroupRows, session] = await Promise.all([
   db.select().from(countryGroups),
-  getAuth(Astro.locals).api.getSession({ headers: Astro.request.headers }).catch(() => null),
+  getSession(Astro.request).catch(() => null),
 ]);
 const countryGroupNameById = new Map(countryGroupRows.map((row) => [String(row.id), row.name]));
 const isAuthenticated = Boolean(session?.session?.id);
@@ -469,7 +469,7 @@ const jsonLd = detail && canViewDetail && !canViewPendingAsOwner
             ) : (
               <p class="mt-3 text-sm text-red-700">
                 To apply for this job you need to <a class="text-blue-600 underline" href="/auth/login">login</a>. If you don&apos;t have an account yet, please{" "}
-                <a class="text-blue-600 underline" href="/auth/register">register</a>.
+                <a class="text-blue-600 underline" href="/auth/login">register</a>.
               </p>
             )
           }

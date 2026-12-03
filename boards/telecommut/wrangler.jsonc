@@ -21,7 +21,7 @@
     {
       "binding": "DB",
       "database_name": "telecommut",
-      "database_id": "PENDING-telecommut",
+      "database_id": "5488a966-0abd-4951-9820-9e6e99e591b9",
       "migrations_dir": "../../packages/db/migrations"
     }
   ],
@@ -30,5 +30,8 @@
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "telecommut-files" }],
 
   // Verification and reset mails, the contact form: Cloudflare Email Service.
-  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@telecommut.com"] }]
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@telecommut.com"] }],
+
+  // Sign-in link requests per IP (the per-hour limits are in the database). namespace_id is unique per Worker.
+  "ratelimits": [{ "name": "LOGIN_RATE", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }]
 }

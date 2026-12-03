@@ -1,231 +1,93 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-function setupAuthEnv() {
-  vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-value");
-  vi.stubEnv("BETTER_AUTH_URL", "http://127.0.0.1:4321");
-  vi.stubEnv("BETTER_AUTH_TRUSTED_ORIGINS", "http://127.0.0.1:4321");
-  vi.stubEnv("BETTER_AUTH_REQUIRE_EMAIL_VERIFICATION", "false");
-  vi.stubEnv("BETTER_AUTH_VERIFY_TOKEN_TTL_SECONDS", "3600");
-  vi.stubEnv("BETTER_AUTH_RESET_TOKEN_TTL_SECONDS", "3600");
+import { eq } from "drizzle-orm";
+
+import { getDb } from "../src/db";
+import { authUsers, sessions } from "../src/db/schema";
+
+function setupEnv() {
+  vi.stubEnv("PUBLIC_APP_URL", "http://localhost:4321");
+  vi.stubEnv("INTERNAL_API_TOKEN", "test-secret-value");
 }
 
-async function createTestAuth() {
-  const sendMail = vi.fn().mockResolvedValue(undefined);
-
-  vi.doMock("@/services/mail", () => ({
-    sendMail,
-    verifyEmailTemplate: ({ appName, actionUrl }: { appName: string; actionUrl: string }) => ({
-      subject: `${appName} verify`,
-      text: actionUrl,
-      html: actionUrl,
-    }),
-    resetPasswordTemplate: ({ appName, actionUrl }: { appName: string; actionUrl: string }) => ({
-      subject: `${appName} reset`,
-      text: actionUrl,
-      html: actionUrl,
-    }),
-  }));
-
-  const { createAuth } = await import("../src/auth/config");
-  return { auth: createAuth(), sendMail };
-}
-
-function extractVerificationTokenFromMailMock(mockCall: unknown[]): string {
-  const payload = mockCall[0] as { text?: string; html?: string };
-  const source = payload.text ?? payload.html ?? "";
-  const match = source.match(/token=([^&\s]+)/);
-  if (!match?.[1]) {
-    throw new Error("Verification token not found in mocked mail payload");
+class FakeCookies {
+  jar = new Map<string, string>();
+  get(name: string) {
+    const value = this.jar.get(name);
+    return value === undefined ? undefined : { value };
   }
-  return decodeURIComponent(match[1]);
+  set(name: string, value: string) {
+    this.jar.set(name, value);
+  }
+  delete(name: string) {
+    this.jar.delete(name);
+  }
 }
 
-describe("auth routes", () => {
+describe("magic-link auth", () => {
   beforeEach(() => {
     vi.resetModules();
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
-    setupAuthEnv();
+    setupEnv();
   });
 
-  it("allows signup with trusted callback URL", async () => {
-    const { auth, sendMail } = await createTestAuth();
-    const email = `user-${Date.now()}@example.com`;
+  it("creates a link, shows it without using it, then uses it once", async () => {
+    const auth = await import("../src/auth");
+    const created = await auth.createLoginToken({ email: "a@example.com", next: "/app/jobs/list", ipHash: "ip1" });
+    if ("error" in created) throw new Error("rate limited");
 
-    const response = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/sign-up/email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          name: "Test User",
-          email,
-          password: "StrongPass123!",
-          callbackURL: "http://127.0.0.1:4321",
-        }),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    expect(sendMail).toHaveBeenCalledTimes(1);
+    expect(await auth.peekLoginLink(created.token)).toEqual({ email: "a@example.com", next: "/app/jobs/list" });
+    expect(await auth.consumeLoginToken(created.token)).toEqual({ email: "a@example.com", next: "/app/jobs/list" });
+    expect(await auth.consumeLoginToken(created.token)).toBeNull();
+    expect(await auth.peekLoginLink(created.token)).toBeNull();
   });
 
-  it("allows sign in after sign up", async () => {
-    const { auth, sendMail } = await createTestAuth();
-    const email = `signin-${Date.now()}@example.com`;
-
-    const signUpResponse = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/sign-up/email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          name: "Test User",
-          email,
-          password: "StrongPass123!",
-          callbackURL: "http://127.0.0.1:4321",
-        }),
-      }),
-    );
-    expect(signUpResponse.status).toBe(200);
-
-    const signInResponse = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/sign-in/email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          email,
-          password: "StrongPass123!",
-        }),
-      }),
-    );
-
-    const payload = (await signInResponse.json()) as { token?: string };
-    expect(signInResponse.status).toBe(200);
-    expect(typeof payload.token).toBe("string");
-    expect(payload.token?.length).toBeGreaterThan(0);
-    expect(sendMail).toHaveBeenCalledTimes(1);
+  it("limits links per email address", async () => {
+    const auth = await import("../src/auth");
+    for (let i = 0; i < 5; i += 1) {
+      expect("error" in (await auth.createLoginToken({ email: "b@example.com", next: "/", ipHash: `ip-${i}` }))).toBe(false);
+    }
+    expect(await auth.createLoginToken({ email: "b@example.com", next: "/", ipHash: "ip-x" })).toEqual({ error: "rate" });
   });
 
-  it("supports resend verification email endpoint", async () => {
-    vi.stubEnv("BETTER_AUTH_REQUIRE_EMAIL_VERIFICATION", "true");
-    const { auth, sendMail } = await createTestAuth();
-    const email = `resend-${Date.now()}@example.com`;
+  it("creates the account once, starts a session and ends it", async () => {
+    const auth = await import("../src/auth");
+    const user = await auth.findOrCreateUser({ email: "c@example.com" });
+    const again = await auth.findOrCreateUser({ email: "c@example.com" });
+    expect(again.id).toBe(user.id);
+    expect(user.onboardedAt).toBeNull();
 
-    const signUpResponse = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/sign-up/email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          name: "Resend User",
-          email,
-          password: "StrongPass123!",
-          callbackURL: "http://127.0.0.1:4321/auth/verify-email?status=verified",
-        }),
-      }),
-    );
-    expect(signUpResponse.status).toBe(200);
+    const cookies = new FakeCookies();
+    await auth.startSession(cookies as never, user.id);
+    const token = cookies.get(auth.sessionCookieName())?.value;
+    expect(token).toBeTruthy();
 
-    const resendResponse = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/send-verification-email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          email,
-          callbackURL: "http://127.0.0.1:4321/auth/verify-email?status=verified",
-        }),
-      }),
-    );
+    const request = new Request("http://localhost:4321/", { headers: { cookie: `${auth.sessionCookieName()}=${token}` } });
+    const session = await auth.getSession(request);
+    expect(session?.user.email).toBe("c@example.com");
+    expect(session?.user.id).toBe(String(user.id));
 
-    expect(resendResponse.status).toBe(200);
-    expect(sendMail).toHaveBeenCalledTimes(2);
+    await auth.endSession(cookies as never);
+    expect(await auth.getSession(request)).toBeNull();
+    expect(await getDb().select().from(sessions)).toHaveLength(0);
   });
 
-  it("requires verification before sign in and allows sign in after verify callback", async () => {
-    vi.stubEnv("BETTER_AUTH_REQUIRE_EMAIL_VERIFICATION", "true");
-    const { auth, sendMail } = await createTestAuth();
-    const email = `verify-${Date.now()}@example.com`;
+  it("links a Google login to the account with the same email", async () => {
+    const auth = await import("../src/auth");
+    const first = await auth.findOrCreateUser({ email: "d@example.com" });
+    const linked = await auth.findOrCreateUser({ email: "d@example.com", googleSub: "g-123", name: "D" });
+    expect(linked.id).toBe(first.id);
+    const [row] = await getDb().select().from(authUsers).where(eq(authUsers.id, first.id));
+    expect(row?.googleSub).toBe("g-123");
+    // The next Google login finds it by the Google id alone.
+    expect((await auth.findOrCreateUser({ email: "other@example.com", googleSub: "g-123" })).id).toBe(first.id);
+  });
 
-    const signUpResponse = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/sign-up/email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          name: "Verify User",
-          email,
-          password: "StrongPass123!",
-          callbackURL: "http://127.0.0.1:4321/auth/verify-email?status=verified",
-        }),
-      }),
-    );
-    expect(signUpResponse.status).toBe(200);
-    expect(sendMail).toHaveBeenCalledTimes(1);
-
-    const deniedSignInResponse = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/sign-in/email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          email,
-          password: "StrongPass123!",
-          callbackURL: "http://127.0.0.1:4321/auth/verify-email?status=verified",
-        }),
-      }),
-    );
-    expect(deniedSignInResponse.status).toBe(403);
-
-    const firstMailCall = sendMail.mock.calls[0];
-    const token = extractVerificationTokenFromMailMock(firstMailCall);
-    const verifyResponse = await auth.handler(
-      new Request(
-        `http://127.0.0.1:4321/api/auth/verify-email?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent("http://127.0.0.1:4321/auth/verify-email?status=verified")}`,
-        {
-          method: "GET",
-          headers: {
-            origin: "http://127.0.0.1:4321",
-          },
-        },
-      ),
-    );
-    expect(verifyResponse.status).toBe(302);
-    expect(verifyResponse.headers.get("location")).toContain("/auth/verify-email?status=verified");
-
-    const signInResponse = await auth.handler(
-      new Request("http://127.0.0.1:4321/api/auth/sign-in/email", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: "http://127.0.0.1:4321",
-        },
-        body: JSON.stringify({
-          email,
-          password: "StrongPass123!",
-          callbackURL: "http://127.0.0.1:4321/app/profile",
-        }),
-      }),
-    );
-    const payload = (await signInResponse.json()) as { token?: string };
-    expect(signInResponse.status).toBe(200);
-    expect(typeof payload.token).toBe("string");
-    expect(payload.token?.length).toBeGreaterThan(0);
+  it("keeps next paths on the site", async () => {
+    const auth = await import("../src/auth");
+    expect(auth.safeNext("/app/profile")).toBe("/app/profile");
+    expect(auth.safeNext("//evil.example")).toBe("/");
+    expect(auth.safeNext("https://evil.example")).toBe("/");
+    expect(auth.normalizeEmail(" A@Example.COM ")).toBe("a@example.com");
+    expect(auth.normalizeEmail("nope")).toBeNull();
   });
 });

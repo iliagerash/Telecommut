@@ -1,7 +1,7 @@
 ---
 import { eq } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import Badge from "@/components/ui/Badge.astro";
 import { getRequestDb } from "@/db/request";
 import { authUsers, categories, contracts, countries, resumes } from "@/db/schema";
@@ -16,9 +16,7 @@ const idRaw = (Astro.params.id ?? "").trim();
 const parsedId = Number.parseInt(idRaw, 10);
 const invalidId = !Number.isFinite(parsedId) || parsedId <= 0;
 
-const session = await getAuth(Astro.locals).api.getSession({
-  headers: Astro.request.headers,
-});
+const session = await getSession(Astro.request);
 if (!session?.session?.id || !session.user) {
   return Astro.redirect(`/auth/login?next=${encodeURIComponent(Astro.url.pathname)}`, 302);
 }

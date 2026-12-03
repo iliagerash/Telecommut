@@ -4,7 +4,7 @@ import AdBottom from "@/components/ads/AdBottom.astro";
 import AdHeader from "@/components/ads/AdHeader.astro";
 import PublicNav from "@/components/navigation/PublicNav.astro";
 import LogoutScript from "@/components/ui/LogoutScript.astro";
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { normalizeHeaderUserType } from "@/components/navigation/public-nav";
 import type { HeaderUserType } from "@/components/navigation/public-nav";
 import { serializeJsonLd, toAbsoluteUrl } from "@/lib/seo";
@@ -45,9 +45,7 @@ let initialUserType: HeaderUserType = "guest";
 let initialUserImage = "";
 if (!Astro.isPrerendered) {
   try {
-    const session = await getAuth(Astro.locals).api.getSession({
-      headers: Astro.request.headers,
-    });
+    const session = await getSession(Astro.request);
     initialUserType = normalizeHeaderUserType(session?.user ?? null);
     initialUserImage = typeof session?.user?.image === "string" ? session.user.image.trim() : "";
   } catch {

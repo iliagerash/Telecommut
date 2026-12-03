@@ -1,32 +1,3 @@
-CREATE TABLE `auth_accounts` (
-	`id` text PRIMARY KEY NOT NULL,
-	`user_id` integer NOT NULL,
-	`account_id` text NOT NULL,
-	`provider_id` text NOT NULL,
-	`access_token` text,
-	`refresh_token` text,
-	`id_token` text,
-	`access_token_expires_at` integer,
-	`refresh_token_expires_at` integer,
-	`scope` text,
-	`password` text,
-	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL
-);
---> statement-breakpoint
-CREATE UNIQUE INDEX `auth_accounts_provider_account_unique` ON `auth_accounts` (`provider_id`,`account_id`);--> statement-breakpoint
-CREATE TABLE `auth_sessions` (
-	`id` text PRIMARY KEY NOT NULL,
-	`user_id` integer NOT NULL,
-	`token` text NOT NULL,
-	`expires_at` integer NOT NULL,
-	`ip_address` text,
-	`user_agent` text,
-	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL
-);
---> statement-breakpoint
-CREATE UNIQUE INDEX `auth_sessions_token_unique` ON `auth_sessions` (`token`);--> statement-breakpoint
 CREATE TABLE `auth_users` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`name` text NOT NULL,
@@ -34,6 +5,9 @@ CREATE TABLE `auth_users` (
 	`role` text DEFAULT 'candidate' NOT NULL,
 	`email_verified` integer DEFAULT false NOT NULL,
 	`email_verified_at` integer,
+	`google_sub` text,
+	`last_login_at` integer,
+	`onboarded_at` integer,
 	`image` text,
 	`candidate_name` text DEFAULT '' NOT NULL,
 	`candidate_phone` text DEFAULT '' NOT NULL,
@@ -51,15 +25,7 @@ CREATE TABLE `auth_users` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `auth_users_email_unique` ON `auth_users` (`email`);--> statement-breakpoint
-CREATE TABLE `auth_verifications` (
-	`id` text PRIMARY KEY NOT NULL,
-	`identifier` text NOT NULL,
-	`value` text NOT NULL,
-	`expires_at` integer NOT NULL,
-	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL
-);
---> statement-breakpoint
+CREATE UNIQUE INDEX `auth_users_google_sub_unique` ON `auth_users` (`google_sub`);--> statement-breakpoint
 CREATE TABLE `categories` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`title` text NOT NULL,
@@ -155,6 +121,18 @@ CREATE INDEX `jobs_status_published` ON `jobs` (`status`,`published`);--> statem
 CREATE INDEX `jobs_category` ON `jobs` (`category_id`,`status`);--> statement-breakpoint
 CREATE INDEX `jobs_user` ON `jobs` (`user_id`);--> statement-breakpoint
 CREATE INDEX `jobs_expires` ON `jobs` (`expires`);--> statement-breakpoint
+CREATE TABLE `login_tokens` (
+	`token_hash` text PRIMARY KEY NOT NULL,
+	`email` text NOT NULL,
+	`next_path` text,
+	`ip_hash` text,
+	`created_at` integer NOT NULL,
+	`expires_at` integer NOT NULL,
+	`used_at` integer
+);
+--> statement-breakpoint
+CREATE INDEX `login_tokens_email` ON `login_tokens` (`email`,`created_at`);--> statement-breakpoint
+CREATE INDEX `login_tokens_ip` ON `login_tokens` (`ip_hash`,`created_at`);--> statement-breakpoint
 CREATE TABLE `resumes` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`user_id` integer DEFAULT 1 NOT NULL,
@@ -173,4 +151,12 @@ CREATE TABLE `resumes` (
 );
 --> statement-breakpoint
 CREATE INDEX `resumes_user` ON `resumes` (`user_id`);--> statement-breakpoint
-CREATE INDEX `resumes_status_updated` ON `resumes` (`status`,`updated_at`);
+CREATE INDEX `resumes_status_updated` ON `resumes` (`status`,`updated_at`);--> statement-breakpoint
+CREATE TABLE `sessions` (
+	`id_hash` text PRIMARY KEY NOT NULL,
+	`user_id` integer NOT NULL,
+	`created_at` integer NOT NULL,
+	`expires_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX `sessions_user` ON `sessions` (`user_id`);

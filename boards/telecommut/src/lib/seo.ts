@@ -33,7 +33,7 @@ export function buildApplicantLocationRequirements(input: {
 }
 
 function getSiteOrigin(): string {
-  const configured = readEnv("PUBLIC_APP_URL") ?? readEnv("BETTER_AUTH_URL");
+  const configured = readEnv("PUBLIC_APP_URL");
   if (configured) {
     return configured.replace(/\/+$/, "");
   }

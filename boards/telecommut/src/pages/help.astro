@@ -38,15 +38,15 @@ const helpJsonLd = {
           name: "How can I register an account with you?",
           acceptedAnswer: {
             "@type": "Answer",
-            text: "Use the registration form. After submitting registration, you will receive an email with a link to confirm your account.",
+            text: "There is no password. Enter your email address on the sign-in page and we email you a sign-in link (or continue with Google). The first time creates your account.",
           },
         },
         {
           "@type": "Question",
-          name: "What to do if I forget my password?",
+          name: "What if I had a password before?",
           acceptedAnswer: {
             "@type": "Answer",
-            text: "Use the forgot password flow on the login page to request a reset link by email.",
+            text: "Passwords are no longer used. Sign in with the email link or Google, using the same email address as before; your jobs and resumes are still there.",
           },
         },
       ],
@@ -84,15 +84,13 @@ const helpJsonLd = {
         <li>
           <h3 class="text-lg font-semibold">How can I register an account with you?</h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            Please use the <a class="underline" href="/auth/register">registration form</a>. After you submit the
-            registration form you will receive an email with a link to confirm your account.
+            Open the <a class="underline" href="/auth/login">sign-in page</a> and enter your email address. We email you a sign-in link, or you can continue with Google. The first sign-in creates your account.
           </p>
         </li>
         <li>
-          <h3 class="text-lg font-semibold">What to do if I forget my password?</h3>
+          <h3 class="text-lg font-semibold">What if I had a password before?</h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            Use the forgot password link below the login form, enter your email address, and submit the form to receive a
-            password reset link.
+            Passwords are no longer used. Sign in with the email link or Google, using the same email address as before; your jobs and resumes are still there.
           </p>
         </li>
       </ul>

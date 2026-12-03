@@ -1,7 +1,7 @@
 ---
 import { eq } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import Input from "@/components/ui/Input.astro";
 import { getRequestDb } from "@/db/request";
 import { authUsers, jobs, resumes } from "@/db/schema";
@@ -9,9 +9,7 @@ import PublicLayout from "@/layouts/PublicLayout.astro";
 
 export const prerender = false;
 
-const session = await getAuth(Astro.locals).api.getSession({
-  headers: Astro.request.headers,
-});
+const session = await getSession(Astro.request);
 
 if (!session?.session?.id || !session.user) {
   return Astro.redirect("/auth/login?next=/app/profile", 302);
@@ -40,7 +38,7 @@ const hasProfileImage = currentImage.length > 0;
 const profileFieldRole = canChangeRole ? editableRole : storedRole;
 ---
 
-<PublicLayout robots="noindex,nofollow" title="Profile" description="Manage your account details and password.">
+<PublicLayout robots="noindex,nofollow" title="Profile" description="Manage your account details.">
   <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
     <h2 class="text-3xl font-semibold tracking-tight">My Profile</h2>
     <p class="mt-2 text-sm text-muted-foreground">Update your account details and credentials.</p>
@@ -219,58 +217,6 @@ const profileFieldRole = canChangeRole ? editableRole : storedRole;
           Update data
         </button>
         <p id="profile-data-status" class="text-sm text-muted-foreground" role="status" aria-live="polite"></p>
-      </div>
-    </form>
-
-    <form id="profile-password-form" class="mt-8 space-y-3">
-      <h3 class="text-lg font-semibold">Change password</h3>
-      <div>
-        <label class="sr-only" for="current-password">Current password</label>
-        <input
-          id="current-password"
-          name="currentPassword"
-          type="password"
-          required
-          placeholder="Current password *"
-          class="h-11 w-full rounded-xl border bg-background px-3 text-sm"
-          autocomplete="current-password"
-        />
-      </div>
-      <div>
-        <label class="sr-only" for="new-password">Password</label>
-        <input
-          id="new-password"
-          name="newPassword"
-          type="password"
-          required
-          minlength="8"
-          placeholder="Password *"
-          class="h-11 w-full rounded-xl border bg-background px-3 text-sm"
-          autocomplete="new-password"
-        />
-      </div>
-      <div>
-        <label class="sr-only" for="new-password-confirm">Confirm password</label>
-        <input
-          id="new-password-confirm"
-          name="newPasswordConfirm"
-          type="password"
-          required
-          minlength="8"
-          placeholder="Confirm password *"
-          class="h-11 w-full rounded-xl border bg-background px-3 text-sm"
-          autocomplete="new-password"
-        />
-      </div>
-      <div class="flex items-center gap-3">
-        <button
-          id="profile-password-submit"
-          type="submit"
-          class="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90"
-        >
-          Update password
-        </button>
-        <p id="profile-password-status" class="text-sm text-muted-foreground" role="status" aria-live="polite"></p>
       </div>
     </form>
 
@@ -558,69 +504,6 @@ const profileFieldRole = canChangeRole ? editableRole : storedRole;
         setStatus(dataStatus, "Unable to complete request. Please try again.", "error");
       } finally {
         dataSubmit.removeAttribute("disabled");
-      }
-    });
-
-    const passwordForm = document.getElementById("profile-password-form");
-    const passwordSubmit = document.getElementById("profile-password-submit");
-    const passwordStatus = document.getElementById("profile-password-status");
-    const currentPasswordInput = document.getElementById("current-password");
-    const newPasswordInput = document.getElementById("new-password");
-    const newPasswordConfirmInput = document.getElementById("new-password-confirm");
-
-    passwordForm?.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!passwordSubmit || !passwordStatus || !(passwordForm instanceof HTMLFormElement)) return;
-
-      clearInputError(currentPasswordInput);
-      clearInputError(newPasswordInput);
-      clearInputError(newPasswordConfirmInput);
-
-      const formData = new FormData(passwordForm);
-      const currentPassword = String(formData.get("currentPassword") ?? "");
-      const newPassword = String(formData.get("newPassword") ?? "");
-      const newPasswordConfirm = String(formData.get("newPasswordConfirm") ?? "");
-
-      if (newPassword.length < 8) {
-        setInputError(newPasswordInput);
-        setStatus(passwordStatus, "Password must be at least 8 characters.", "error");
-        return;
-      }
-      if (newPassword !== newPasswordConfirm) {
-        setInputError(newPasswordInput);
-        setInputError(newPasswordConfirmInput);
-        setStatus(passwordStatus, "Passwords do not match.", "error");
-        return;
-      }
-
-      passwordSubmit.setAttribute("disabled", "disabled");
-      setStatus(passwordStatus, "Updating password...");
-
-      try {
-        const response = await fetch("/api/auth/change-password", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            currentPassword,
-            newPassword,
-            revokeOtherSessions: false,
-          }),
-        });
-        const json = await response.json().catch(() => null);
-        if (!response.ok) {
-          const message = typeof json?.message === "string" ? json.message : "Unable to update password.";
-          setInputError(currentPasswordInput);
-          setInputError(newPasswordInput);
-          setInputError(newPasswordConfirmInput);
-          setStatus(passwordStatus, message, "error");
-          return;
-        }
-        setStatus(passwordStatus, "Password updated.", "success");
-        passwordForm.reset();
-      } catch {
-        setStatus(passwordStatus, "Unable to complete request. Please try again.", "error");
-      } finally {
-        passwordSubmit.removeAttribute("disabled");
       }
     });
 

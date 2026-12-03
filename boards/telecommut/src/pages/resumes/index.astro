@@ -1,7 +1,7 @@
 ---
 import { asc } from "drizzle-orm";
 
-import { getAuth } from "@/auth";
+import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
 import { categories, countries } from "@/db/schema";
 import PublicLayout from "@/layouts/PublicLayout.astro";
@@ -9,9 +9,7 @@ import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapt
 
 export const prerender = false;
 
-const session = await getAuth(Astro.locals).api.getSession({
-  headers: Astro.request.headers,
-});
+const session = await getSession(Astro.request);
 if (!session?.session?.id || !session.user) {
   return Astro.redirect("/auth/login?next=/resumes", 302);
 }
