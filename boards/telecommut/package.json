@@ -21,7 +21,8 @@
     "@tailwindcss/vite": "^4.2.1",
     "astro": "^7.4.13",
     "drizzle-orm": "^0.45.1",
-    "tailwindcss": "^4.2.1"
+    "tailwindcss": "^4.2.1",
+    "@telecommut/traffic": "workspace:*"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

@@ -1,5 +1,5 @@
 ---
-const adSnippet = `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2736122797193888" crossorigin="anonymous"></script>`;
+// The AdSense loader. `data-ad-loader` lets the Worker's ad gate remove it when ads are refused.
 ---
 
-<Fragment set:html={adSnippet} />
+<script is:inline async data-ad-loader src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2736122797193888" crossorigin="anonymous"></script>

@@ -3,9 +3,12 @@
   "name": "telecommut",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  // The Worker entry (src/worker.ts): page cache, ad gate and request log around Astro, and the cron rollups.
+  "main": "./src/worker.ts",
   "observability": { "enabled": true },
-  "assets": { "binding": "ASSETS", "directory": "./dist/client" },
+  // Option 2 (JBP §4.4): no Cloudflare Worker cache in front of the Worker; it caches pages itself
+  // with the Cache API, so it sees every request.
+  "cache": { "enabled": false },
 
   // Served only on its own host; no *.workers.dev or preview URLs.
   "routes": [
@@ -32,6 +35,16 @@
   // Verification and reset mails, the contact form: Cloudflare Email Service.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@telecommut.com"] }],
 
-  // Sign-in link requests per IP (the per-hour limits are in the database). namespace_id is unique per Worker.
-  "ratelimits": [{ "name": "LOGIN_RATE", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }]
+  // One row per request for the traffic analyzer (packages/traffic/src/record.ts), read by /admin through the SQL API.
+  "analytics_engine_datasets": [{ "binding": "TRAFFIC", "dataset": "telecommut_traffic" }],
+
+  // Rate Limiting (per location, per key): sign-in link requests per IP, and page requests per IP
+  // for the ad gate's rate cap. namespace_id is unique per Worker.
+  "ratelimits": [
+    { "name": "LOGIN_RATE", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "PAGE_RATE", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+  ],
+
+  // Crawler and firewall rollups every 6 hours (zone analytics keep about two days).
+  "triggers": { "crons": ["20 */6 * * *"] }
 }

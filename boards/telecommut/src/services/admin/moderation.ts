@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { jobRemovals, jobs, resumes } from "@/db/schema";
+import { purgeJobPages } from "@/lib/purge";
 
 export type ModerationEntity = "jobs" | "resumes";
 export type ModerationAction = "approve" | "ban" | "restore";
@@ -119,6 +120,7 @@ export async function applyModerationAction(
         updatedAt: now,
       })
       .where(eq(jobs.id, entityId));
+    await purgeJobPages([entityId]);
 
     const sideEffects = computeModerationSideEffects("jobs", action);
 

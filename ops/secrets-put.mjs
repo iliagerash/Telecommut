@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+/**
+ * Sets the board's Worker secrets from the root .env, through stdin (the values are never printed or put on a command line).
+ *
+ *   node ops/secrets-put.mjs --board telecommut              every secret that has a value in .env
+ *   node ops/secrets-put.mjs --board telecommut --only CF_PURGE_TOKEN,ADMIN_EMAILS
+ *   node ops/secrets-put.mjs --board telecommut --dry-run    names only: which would be set, which are empty
+ *
+ * The Worker must exist (deploy it once first: `node ops/run.mjs deploy --board telecommut --test`).
+ */
+import { spawnSync } from 'node:child_process';
+import { boardArg, loadEnv } from './lib/env.mjs';
+
+const argv = process.argv.slice(2);
+const board = boardArg(argv);
+const dryRun = argv.includes('--dry-run');
+const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1].split(',') : null;
+const NAMES = ['INTERNAL_API_TOKEN', 'INDEXNOW_KEY', 'ADMIN_EMAILS', 'GOOGLE_CLIENT_SECRET', 'CF_ANALYTICS_TOKEN', 'CF_PURGE_TOKEN', 'CF_WAF_TOKEN', 'CF_LISTS_TOKEN'];
+for (const n of only ?? []) if (!NAMES.includes(n)) throw new Error(`${n} is not one of: ${NAMES.join(', ')}`);
+
+const vars = loadEnv(board);
+let failed = 0;
+for (const name of only ?? NAMES) {
+  if (!vars[name]) {
+    console.log(`${name}: empty in .env, skipped`);
+    continue;
+  }
+  if (dryRun) {
+    console.log(`${name}: would be set`);
+    continue;
+  }
+  const res = spawnSync('pnpm', ['exec', 'wrangler', 'secret', 'put', name], { cwd: board.path, input: vars[name], stdio: ['pipe', 'ignore', 'inherit'] });
+  console.log(`${name}: ${res.status === 0 ? 'set' : 'FAILED'}`);
+  if (res.status !== 0) failed++;
+}
+if (failed) process.exit(1);

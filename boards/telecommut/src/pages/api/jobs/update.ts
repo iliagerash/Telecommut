@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
 import { contracts, jobs } from "@/db/schema";
+import { purgeJobPages } from "@/lib/purge";
 import { appendNotice, jobNow, parseJobForm, resolveRelativeReturnTo } from "@/services/jobs/form";
 import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
 
@@ -92,6 +93,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
       updatedAt: jobNow(),
     })
     .where(and(eq(jobs.id, jobId), eq(jobs.userId, Number(session.user.id))));
+
+  await purgeJobPages([jobId]);
 
   return new Response(null, {
     status: 303,

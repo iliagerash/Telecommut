@@ -7,14 +7,22 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter telecommut.com dev",
-    "build": "pnpm --filter telecommut.com build",
+    "dev": "node ops/run.mjs dev",
+    "preview": "node ops/run.mjs preview",
+    "build": "node ops/run.mjs build",
+    "deploy": "node ops/run.mjs deploy",
+    "db:migrate": "node ops/db-migrate.mjs",
+    "db:generate": "pnpm --filter telecommut.com db:generate",
+    "cache:purge": "node ops/purge.mjs",
+    "env:sync": "node ops/env.mjs",
     "check": "pnpm -r check && pnpm test",
-    "test": "pnpm --filter telecommut.com test",
-    "db:generate": "pnpm --filter telecommut.com db:generate"
+    "test": "pnpm -r test"
   },
   "devDependencies": {
     "typescript": "^6.0.3",
     "wrangler": "^4.166.0"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10"
   }
 }

@@ -1,61 +1,18 @@
 import { defineMiddleware } from "astro:middleware";
 
 import { getSession } from "@/auth";
+import { cacheProfile, mayHaveAds } from "@/lib/cache-profile";
 import { readBool } from "@/lib/env";
 import { getAllowedRolesForPath, hasRoleAccess, resolveUserRoleFromRecord } from "@/auth/authorization";
 import { logError, logInfo } from "@/services/observability/logger";
-
-const JOB_AGGREGATOR_BOTS = [
-  "Jobrapido",
-  "Jooble",
-  "Indeed",
-  "Careerjet",
-  "Adzuna",
-  "Jora",
-  "BeBee",
-];
-
-const ALLOWED_BOTS = ["Mediapartners-Google"];
-
-const DISABLED_AD_PATHS = [/^\/jobs\//, /^\/categories\//];
-
-const DISABLED_AD_ASNS = [32934, 16509];
-
-function shouldShowAds(request: Request, pathname: string): boolean {
-  const adsEnabled = readBool("SHOW_ADS");
-  if (!adsEnabled) return false;
-
-  const ua = request.headers.get("user-agent") ?? "";
-
-  for (const bot of JOB_AGGREGATOR_BOTS) {
-    if (ua.toLowerCase().includes(bot.toLowerCase())) return false;
-  }
-
-  const asn = Number(request.headers.get("x-client-asn"));
-  if (DISABLED_AD_ASNS.includes(asn)) return false;
-
-  const isAllowedBot = ALLOWED_BOTS.some((bot) =>
-    ua.toLowerCase().includes(bot.toLowerCase()),
-  );
-
-  if (
-    !isAllowedBot &&
-    DISABLED_AD_PATHS.some((pattern) => pattern.test(pathname)) &&
-    !request.headers.get("referer") &&
-    !new URL(request.url).searchParams.has("utm_source")
-  ) {
-    return false;
-  }
-
-  return true;
-}
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const start = Date.now();
   const requestId = crypto.randomUUID();
 
   context.locals.requestId = requestId;
-  context.locals.showAds = shouldShowAds(context.request, context.url.pathname);
+  // Whether pages carry AdSense slots at all; the Worker's ad gate (packages/traffic) decides per request and strips them.
+  context.locals.showAds = readBool("SHOW_ADS");
 
   try {
     const allowedRoles = getAllowedRolesForPath(context.url.pathname);
@@ -94,6 +51,17 @@ export const onRequest = defineMiddleware(async (context, next) => {
       status: response.status,
       durationMs: Date.now() - start,
     });
+
+    // The Worker entry reads these internal headers (and removes them): the page cache contract
+    // and the "this page has ad slots" marker for the ad gate.
+    if (context.request.method === "GET" && !response.headers.has("set-cookie")) {
+      const profile = cacheProfile(context.url.pathname);
+      if (profile && [200, 404, 410].includes(response.status)) {
+        response.headers.set("x-jl-cache", `${profile.maxAge},${profile.swr}`);
+        response.headers.set("x-jl-tags", profile.tags.join(","));
+      }
+      if (context.locals.showAds && mayHaveAds(context.url.pathname)) response.headers.set("x-jl-ads", "1");
+    }
 
     response.headers.set("x-request-id", requestId);
     return response;

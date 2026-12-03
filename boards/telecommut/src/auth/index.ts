@@ -96,6 +96,11 @@ function parseCookies(header: string | null): Map<string, string> {
   return map;
 }
 
+function isAdminEmail(email: string): boolean {
+  const list = (readEnv("ADMIN_EMAILS") ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
+  return list.includes("*") ? isDev() : list.includes(email.toLowerCase());
+}
+
 // --- sessions ------------------------------------------------------------------
 
 async function sessionFromToken(token: string | undefined): Promise<AuthSession | null> {
@@ -109,7 +114,9 @@ async function sessionFromToken(token: string | undefined): Promise<AuthSession 
     .where(and(eq(sessions.idHash, idHash), gt(sessions.expiresAt, new Date()), isNull(authUsers.deletedAt)))
     .limit(1);
   if (!row) return null;
-  return { session: { id: idHash }, user: { ...row.user, id: String(row.user.id) } };
+  // Admins are the logins listed in ADMIN_EMAILS (a secret; "*" = anyone signed in, local dev only), as on the other boards.
+  const role = isAdminEmail(row.user.email) ? "admin" : row.user.role;
+  return { session: { id: idHash }, user: { ...row.user, role, id: String(row.user.id) } };
 }
 
 /** The signed-in user from a request's `Cookie` header (null when signed out). */

@@ -82,6 +82,21 @@ describe("magic-link auth", () => {
     expect((await auth.findOrCreateUser({ email: "other@example.com", googleSub: "g-123" })).id).toBe(first.id);
   });
 
+  it("makes the logins in ADMIN_EMAILS admins", async () => {
+    vi.stubEnv("ADMIN_EMAILS", "boss@example.com, other@example.com");
+    const auth = await import("../src/auth");
+    const cookies = new FakeCookies();
+    const boss = await auth.findOrCreateUser({ email: "boss@example.com" });
+    await auth.startSession(cookies as never, boss.id);
+    const request = new Request("http://localhost:4321/", { headers: { cookie: `${auth.sessionCookieName()}=${cookies.get(auth.sessionCookieName())?.value}` } });
+    expect((await auth.getSession(request))?.user.role).toBe("admin");
+    const plain = await auth.findOrCreateUser({ email: "plain@example.com" });
+    const cookies2 = new FakeCookies();
+    await auth.startSession(cookies2 as never, plain.id);
+    const request2 = new Request("http://localhost:4321/", { headers: { cookie: `${auth.sessionCookieName()}=${cookies2.get(auth.sessionCookieName())?.value}` } });
+    expect((await auth.getSession(request2))?.user.role).toBe("candidate");
+  });
+
   it("keeps next paths on the site", async () => {
     const auth = await import("../src/auth");
     expect(auth.safeNext("/app/profile")).toBe("/app/profile");

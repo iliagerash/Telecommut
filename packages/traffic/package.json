@@ -1,0 +1,16 @@
+{
+  "name": "@telecommut/traffic",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ad gate, traffic analyzer, crawler logging and WAF tooling (JBP §7, §8, §10). Kept separable: a generic request record, no board imports.",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "test": "node --test 'test/*.test.mjs'"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261121.1"
+  }
+}

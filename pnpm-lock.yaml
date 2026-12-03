@@ -184,6 +184,10 @@ settings:
 importers:
 
   .:
+    dependencies:
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
     devDependencies:
       typescript:
         specifier: ^6.0.3
@@ -200,6 +204,9 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.2.1
         version: 4.3.5(vite@8.4.1(@types/node@25.9.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@telecommut/traffic':
+        specifier: workspace:*
+        version: link:../../packages/traffic
       astro:
         specifier: ^7.4.13
         version: 7.4.14(@types/node@25.9.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -252,6 +259,14 @@ importers:
       wrangler:
         specifier: ^4.166.0
         version: 4.170.0(@cloudflare/workers-types@5.20261201.1)(@types/node@25.9.12)(vitest@4.1.12(@types/node@25.9.12)(vite@8.4.1(@types/node@25.9.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+
+  packages/db: {}
+
+  packages/traffic:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^5.20261121.1
+        version: 5.20261201.1
 
 packages:
 
@@ -2399,6 +2414,11 @@ packages:
   dotenv@16.3.1:
     resolution: {integrity: sha512-IPzF4w4/Rd94bA9imS68tZBaYyBWSCE47V1RGuMrB94iyTOIEwRmVL2x/4An+6mETpLrKJ5hQkB8W4kFAadeIQ==}
     engines: {node: '>=12'}
+
+  dotenv@18.0.10:
+    resolution: {integrity: sha512-89FAA1xchzK2mxVWdr5F/0rldwiueXs6zJM86rO66EzekR1iBdiXRthyG+m5GvkJaFH3C2LESzamTkgndmLT2A==}
+    engines: {node: '>=12'}
+    hasBin: true
 
   drizzle-kit@0.31.11:
     resolution: {integrity: sha512-YCYqxTLIB2OCqf6w9/Vef13baBVbwQIPcbT4Y56AfO6B9ajZhDhD8Jkveg/hJvT/iuMloKD/IYYkyMMNhr7Kqg==}
@@ -5740,6 +5760,8 @@ snapshots:
       domhandler: 5.0.3
 
   dotenv@16.3.1: {}
+
+  dotenv@18.0.10: {}
 
   drizzle-kit@0.31.11:
     dependencies:

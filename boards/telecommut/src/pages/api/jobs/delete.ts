@@ -5,6 +5,7 @@ import { getSession } from "@/auth";
 import { changedRows } from "@/db";
 import { getRequestDb } from "@/db/request";
 import { jobs } from "@/db/schema";
+import { purgeJobPages } from "@/lib/purge";
 import { appendNotice, resolveRelativeReturnTo } from "@/services/jobs/form";
 import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
 
@@ -48,6 +49,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
       headers: { location: appendNotice(returnTo, "error", "Job not found.") },
     });
   }
+
+  await purgeJobPages([jobId]);
 
   return new Response(null, {
     status: 303,

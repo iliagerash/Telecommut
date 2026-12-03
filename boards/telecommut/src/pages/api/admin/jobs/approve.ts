@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
 import { jobs } from "@/db/schema";
+import { purgeJobPages } from "@/lib/purge";
 import { readEnv } from "@/lib/env";
 import { submitIndexNow } from "@/lib/indexnow";
 import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
@@ -60,6 +61,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
       // Keep approval successful even if indexing submission fails due URL/env/network issues.
     }
   }
+
+  await purgeJobPages(approvedIds);
 
   return new Response(null, {
     status: 303,
