@@ -184,16 +184,11 @@ const contactJsonLd = {
             return;
           }
 
-          if (response.status === 429) {
-            setStatus("Too many requests. Please try again later.", "error");
-            return;
-          }
-
           if (response.status === 400) {
             setInputError(nameInput);
             setInputError(emailInput);
             setInputError(messageInput);
-            setStatus("Unable to send message. Check your input and try again.", "error");
+            setStatus("Unable to send message. Check your input (the message needs at least 20 characters) and try again.", "error");
             return;
           }
 

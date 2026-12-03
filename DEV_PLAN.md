@@ -65,7 +65,7 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 - [x] Checked locally on `astro dev` with a signed-in admin: all pages render, a traffic rule can be added and removed, a cross-origin POST is refused. The WAF write actions and the Google check were **not** exercised (they change the real zone / need the service JSON).
 - **No browser beacon on this board:** Statistics counts visitors from the Worker's request rows (distinct IPs, crawlers and data-centre networks left out), and the analyzer has no "this client ran JavaScript" signal; `/api/autocomplete` counts as a real-user marker. Add a beacon later if the bot lists get noisy.
 - [ ] **Owner, to use them:** `CF_WAF_TOKEN` and `CF_LISTS_TOKEN` as Worker secrets for the WAF tools; the Search Console service account JSON as the secret `GOOGLE_SERVICE_JSON` (`wrangler secret put GOOGLE_SERVICE_JSON < key.json`) with the account added to the property `https://telecommut.com/`; the zone's WAF inventory/destinations set up once in Traffic → Settings.
-- [ ] Still open from Stage 2: Rate Limiting binding for the contact form (in memory today), the remote tag-purge check (JBP §19), converting the three Tailwind admin pages to the Pico shell if the mixed look bothers.
+- [ ] Still open from Stage 2: the remote tag-purge check (JBP §19), converting the three Tailwind admin pages to the Pico shell if the mixed look bothers.
 
 ### Stage 3: importer and the Laravel-free migration — built 2026-12-04 (uncommitted)
 
