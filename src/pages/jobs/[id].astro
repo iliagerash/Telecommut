@@ -11,7 +11,7 @@ import { formatDescriptionHtml } from "@/lib/description";
 import { buildApplicantLocationRequirements, toAbsoluteUrl } from "@/lib/seo";
 import { resolveEmployerImage } from "@/lib/image-fallback";
 import { evaluateJobHttpSemantics, type JobState } from "@/services/crawler/http-semantics";
-import { Badge } from "@/components/ui/badge";
+import Badge from "@/components/ui/Badge.astro";
 import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
 
 export const prerender = false;
@@ -422,20 +422,20 @@ const jsonLd = detail && canViewDetail && !canViewPendingAsOwner
           </div>
 
           <div class="mt-4 flex flex-wrap gap-2 text-xs">
-            <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100">
+            <Badge class="bg-sky-100 text-sky-900 hover:bg-sky-100">
               {detail.contractTitle || "Contract not specified"}
             </Badge>
             {
               formatSalary(detail.salaryMin, detail.salaryMax, detail.currency, detail.salaryPeriod) ? (
-                <Badge className="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
+                <Badge class="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
                   {formatSalary(detail.salaryMin, detail.salaryMax, detail.currency, detail.salaryPeriod)}
                 </Badge>
               ) : null
             }
-            <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">
+            <Badge class="bg-amber-100 text-amber-900 hover:bg-amber-100">
               Posted: {relativeDate(detail.updatedAt)}
             </Badge>
-            <Badge className="bg-slate-200 text-slate-900 hover:bg-slate-200">
+            <Badge class="bg-slate-200 text-slate-900 hover:bg-slate-200">
               {detail.categoryTitle || "Uncategorized"}
             </Badge>
           </div>
@@ -504,10 +504,10 @@ const jsonLd = detail && canViewDetail && !canViewPendingAsOwner
                       </div>
                       <p class="mt-4 text-sm text-muted-foreground">{job.description}</p>
                       <div class="mt-5 flex flex-wrap gap-2 text-xs">
-                        <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100">{job.contractTitle}</Badge>
-                        {job.salary ? <Badge className="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">{job.salary}</Badge> : null}
-                        <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">Posted: {job.updatedAt}</Badge>
-                        <Badge className="bg-teal-100 text-teal-900 hover:bg-teal-100">Hiring from: {job.hiringFrom}</Badge>
+                        <Badge class="bg-sky-100 text-sky-900 hover:bg-sky-100">{job.contractTitle}</Badge>
+                        {job.salary ? <Badge class="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">{job.salary}</Badge> : null}
+                        <Badge class="bg-amber-100 text-amber-900 hover:bg-amber-100">Posted: {job.updatedAt}</Badge>
+                        <Badge class="bg-teal-100 text-teal-900 hover:bg-teal-100">Hiring from: {job.hiringFrom}</Badge>
                       </div>
                     </article>
                   ))

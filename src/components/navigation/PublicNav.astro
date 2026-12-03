@@ -1,0 +1,108 @@
+---
+import Icon from "@/components/ui/Icon.astro";
+import {
+  shouldShowEmployerLinks,
+  shouldShowPostResume,
+  type HeaderUserType,
+} from "@/components/navigation/public-nav";
+import { resolveCandidateImage, resolveEmployerImage } from "@/lib/image-fallback";
+
+interface Props {
+  userType?: HeaderUserType;
+  userImage?: string;
+}
+
+const { userType = "guest", userImage = "" } = Astro.props;
+const loginHref = `/auth/login?next=${encodeURIComponent(`${Astro.url.pathname}${Astro.url.search}`)}`;
+const showPostResume = shouldShowPostResume(userType);
+const showEmployerLinks = shouldShowEmployerLinks(userType);
+const accountImage =
+  userType === "employer"
+    ? resolveEmployerImage(userImage)
+    : userType === "guest"
+      ? ""
+      : resolveCandidateImage(userImage);
+
+const pill = "rounded-full border border-primary-foreground/30 px-3 py-1.5 hover:bg-primary-foreground/10";
+const item = "block w-full rounded-lg px-3 py-2 text-left hover:bg-primary-foreground/10";
+---
+
+<nav class="hidden flex-wrap gap-2 text-sm md:ml-4 md:flex">
+  {showPostResume && <a class={pill} href="/app/resumes/create">Post a resume</a>}
+  {
+    showEmployerLinks && (
+      <>
+        <a class={pill} href="/app/jobs/create">Post a job</a>
+        <a class={pill} href="/resumes">Candidates search</a>
+      </>
+    )
+  }
+</nav>
+
+<div class="ml-auto hidden items-center gap-2 text-sm md:flex">
+  {
+    userType === "guest" ? (
+      <>
+        <a class="rounded-full bg-gray-200 px-4 py-1.5 font-semibold text-foreground hover:bg-gray-300" href={loginHref}>
+          Login
+        </a>
+        <a class="rounded-full border border-primary-foreground/40 px-4 py-1.5 hover:bg-primary-foreground/10" href="/auth/register">
+          Register
+        </a>
+      </>
+    ) : (
+      <details class="group relative" data-menu>
+        <summary class="list-none inline-flex h-9 cursor-pointer items-center rounded-full border border-primary-foreground/40 pl-1 pr-3 leading-none hover:bg-primary-foreground/10">
+          {accountImage ? <img src={accountImage} alt="" class="mr-2 size-7 rounded-full object-cover" /> : null}
+          <span class="leading-none">Account</span>
+        </summary>
+        <div class="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-primary-foreground/20 bg-primary p-2 shadow-lg">
+          {userType === "candidate" && <a class={item} href="/app/resumes/list">My resumes</a>}
+          {userType === "employer" && <a class={item} href="/app/jobs/list">My jobs</a>}
+          {userType === "admin" && <a class={item} href="/admin/jobs" target="_blank" rel="noreferrer">Admin</a>}
+          <a class={item} href="/app/profile">My profile</a>
+          <button type="button" class={`mt-1 ${item}`} data-logout>Logout</button>
+        </div>
+      </details>
+    )
+  }
+</div>
+
+<div class="ml-auto md:hidden">
+  <details class="relative" data-menu>
+    <summary
+      class="list-none flex cursor-pointer items-center justify-center rounded-lg border border-primary-foreground/40 px-3 py-2 hover:bg-primary-foreground/10"
+      aria-label="Open navigation menu"
+    >
+      <Icon name="Menu" class="size-4" />
+    </summary>
+    <nav class="absolute right-0 z-50 mt-2 flex w-60 flex-col gap-1 rounded-xl border border-primary-foreground/20 bg-primary p-2 text-sm shadow-lg">
+      {showPostResume && <a class={item} href="/app/resumes/create">Post a resume</a>}
+      {
+        showEmployerLinks && (
+          <>
+            <a class={item} href="/app/jobs/create">Post a job</a>
+            <a class={item} href="/resumes">Candidates search</a>
+          </>
+        )
+      }
+      <div class="my-1 h-px bg-primary-foreground/20"></div>
+      {
+        userType === "guest" ? (
+          <>
+            <a class={item} href={loginHref}>Login</a>
+            <a class={item} href="/auth/register">Register</a>
+          </>
+        ) : (
+          <>
+            {userType === "candidate" && <a class={item} href="/app/resumes/list">My resumes</a>}
+            {userType === "employer" && <a class={item} href="/app/jobs/list">My jobs</a>}
+            {userType === "admin" && <a class={item} href="/admin/jobs" target="_blank" rel="noreferrer">Admin</a>}
+            <a class={item} href="/app/profile">Edit my profile</a>
+            <button type="button" class={item} data-logout>Logout</button>
+          </>
+        )
+      }
+    </nav>
+  </details>
+</div>

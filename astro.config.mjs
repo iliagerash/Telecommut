@@ -2,7 +2,6 @@
 import { defineConfig } from 'astro/config';
 import { loadEnv } from 'vite';
 
-import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 
 import node from '@astrojs/node';
@@ -12,8 +11,6 @@ const mainDomain = (env.MAIN_DOMAIN || 'telecommut.com').trim();
 
 // https://astro.build/config
 export default defineConfig({
-  integrations: [react()],
-
   // Behind nginx/Cloudflare the Node app listens on localhost:4321 but receives
   // X-Forwarded-Host. Astro ignores that header unless allowedDomains is set.
   security: {

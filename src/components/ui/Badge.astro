@@ -1,0 +1,24 @@
+---
+interface Props {
+  class?: string;
+  variant?: "default" | "secondary" | "destructive" | "outline";
+}
+
+const { class: className, variant = "default" } = Astro.props;
+const variants = {
+  default: "bg-primary text-primary-foreground",
+  secondary: "bg-secondary text-secondary-foreground",
+  destructive: "bg-destructive text-white",
+  outline: "border-border text-foreground",
+};
+---
+
+<span
+  data-slot="badge"
+  data-variant={variant}
+  class:list={[
+    "inline-flex items-center justify-center rounded-full border border-transparent px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 gap-1 overflow-hidden",
+    variants[variant],
+    className,
+  ]}
+><slot /></span>

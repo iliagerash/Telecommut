@@ -1,12 +1,12 @@
 # telecommut.com
 
-Astro + React application for Telecommut, with MySQL + Drizzle ORM and a set of Node `.mjs` maintenance scripts.
+Astro application for Telecommut, with MySQL + Drizzle ORM and a set of Node `.mjs` maintenance scripts.
 
 ## Stack
 
-- Astro 5 + React islands (`@astrojs/react`)
+- Astro 6, server-rendered, no client framework (small inline scripts only)
 - Node adapter (`@astrojs/node`)
-- Tailwind CSS + shadcn/ui
+- Tailwind CSS
 - MySQL + Drizzle ORM
 - Better Auth
 - Vitest + ESLint + Astro check

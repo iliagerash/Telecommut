@@ -2,7 +2,7 @@
 import { and, desc, eq } from "drizzle-orm";
 
 import { getAuth } from "@/auth";
-import { Badge } from "@/components/ui/badge";
+import Badge from "@/components/ui/Badge.astro";
 import { getRequestDb } from "@/db/request";
 import { authUsers, categories, resumes } from "@/db/schema";
 import PublicLayout from "@/layouts/PublicLayout.astro";
@@ -123,7 +123,7 @@ function formatSalary(min: number | null, currency: string | null, period: strin
                         {(row.categories?.title ?? "").trim()}, {relativeDate(row.resumes.updatedAt)}
                       </p>
                     </div>
-                    {salaryText ? <Badge className="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">{salaryText}</Badge> : null}
+                    {salaryText ? <Badge class="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">{salaryText}</Badge> : null}
                   </div>
 
                   <div class="mt-3 flex gap-3">

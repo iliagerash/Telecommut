@@ -1,0 +1,133 @@
+---
+/**
+ * Rich-text field: a contenteditable area with a small toolbar (browser formatting
+ * commands) whose HTML is copied into a hidden input. Without JavaScript a plain
+ * textarea posts the same field. The server sanitizes whatever arrives.
+ */
+import Icon from "@/components/ui/Icon.astro";
+
+interface Props {
+  id: string;
+  name: string;
+  initialValue: string;
+  required?: boolean;
+}
+
+const { id, name, initialValue, required = false } = Astro.props;
+
+const tools = [
+  { cmd: "h2", title: "Heading 2", icon: "Heading1" },
+  { cmd: "h3", title: "Heading 3", icon: "Heading2" },
+  { cmd: "h4", title: "Heading 4", icon: "Heading3" },
+  { cmd: "bold", title: "Bold", icon: "Bold" },
+  { cmd: "italic", title: "Italic", icon: "Italic" },
+  { cmd: "insertUnorderedList", title: "Bullet list", icon: "List" },
+  { cmd: "insertOrderedList", title: "Numbered list", icon: "ListOrdered" },
+  { cmd: "undo", title: "Undo", icon: "Undo2" },
+  { cmd: "redo", title: "Redo", icon: "Redo2" },
+];
+---
+
+<div class="space-y-2" data-rte data-required={required ? "1" : undefined}>
+  <div class="flex flex-wrap gap-2" role="toolbar" aria-label="Text formatting" hidden data-rte-toolbar>
+    {
+      tools.map((tool) => (
+        <button
+          type="button"
+          title={tool.title}
+          aria-label={tool.title}
+          aria-pressed="false"
+          data-rte-cmd={tool.cmd}
+          class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+        >
+          <Icon name={tool.icon} class="h-4 w-4" />
+        </button>
+      ))
+    }
+  </div>
+  <div
+    class="min-h-[220px] w-full rounded-xl border bg-background px-3 py-2 text-sm focus:outline-none [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_h4]:font-semibold [&_p]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:list-decimal [&_ol]:pl-6"
+    contenteditable="true"
+    role="textbox"
+    aria-multiline="true"
+    aria-labelledby={`${id}-label`}
+    hidden
+    data-rte-area
+    set:html={initialValue}
+  >
+  </div>
+  <textarea
+    id={id}
+    name={name}
+    rows="10"
+    required={required}
+    class="w-full rounded-xl border bg-background px-3 py-2 text-sm"
+    data-rte-field>{initialValue}</textarea>
+</div>
+
+<script>
+  const BLOCKS = new Set(["h2", "h3", "h4"]);
+
+  function init(root: HTMLElement) {
+    const toolbar = root.querySelector<HTMLElement>("[data-rte-toolbar]")!;
+    const area = root.querySelector<HTMLElement>("[data-rte-area]")!;
+    const field = root.querySelector<HTMLTextAreaElement>("[data-rte-field]")!;
+    const required = root.dataset.required === "1";
+
+    toolbar.hidden = false;
+    area.hidden = false;
+    field.hidden = true;
+    field.tabIndex = -1;
+
+    const sync = () => {
+      const text = (area.textContent ?? "").trim();
+      field.value = text ? area.innerHTML : "";
+      // Validate the text, not the markup, when the field is required.
+      field.setCustomValidity(required && !text ? "Please fill out this field." : "");
+    };
+
+    const state = () => {
+      if (!area.contains(document.getSelection()?.anchorNode ?? null)) return;
+      const block = document.queryCommandValue("formatBlock").toLowerCase().replace(/[<>]/g, "");
+      for (const button of toolbar.querySelectorAll<HTMLButtonElement>("[data-rte-cmd]")) {
+        const cmd = button.dataset.rteCmd!;
+        const on = BLOCKS.has(cmd) ? block === cmd : ["bold", "italic", "insertUnorderedList", "insertOrderedList"].includes(cmd) && document.queryCommandState(cmd);
+        button.setAttribute("aria-pressed", String(on));
+      }
+    };
+
+    const run = (cmd: string) => {
+      area.focus();
+      if (BLOCKS.has(cmd)) {
+        const current = document.queryCommandValue("formatBlock").toLowerCase().replace(/[<>]/g, "");
+        document.execCommand("formatBlock", false, current === cmd ? "p" : cmd);
+      } else {
+        document.execCommand(cmd);
+      }
+      sync();
+      state();
+    };
+
+    toolbar.addEventListener("mousedown", (event) => {
+      if ((event.target as HTMLElement).closest("button")) event.preventDefault();
+    });
+    toolbar.addEventListener("click", (event) => {
+      const button = (event.target as HTMLElement).closest("button");
+      if (button?.dataset.rteCmd) run(button.dataset.rteCmd);
+    });
+    area.addEventListener("input", sync);
+    area.addEventListener("blur", sync);
+    area.addEventListener("paste", (event) => {
+      event.preventDefault();
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      document.execCommand("insertText", false, text);
+    });
+    document.addEventListener("selectionchange", state);
+    field.addEventListener("invalid", () => area.focus());
+    field.form?.addEventListener("submit", sync);
+    sync();
+  }
+
+  document.execCommand("defaultParagraphSeparator", false, "p");
+  for (const root of document.querySelectorAll<HTMLElement>("[data-rte]")) init(root);
+</script>

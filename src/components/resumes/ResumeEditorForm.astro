@@ -1,5 +1,5 @@
 ---
-import RichTextField from "@/components/editor/RichTextField";
+import RichTextField from "@/components/editor/RichTextField.astro";
 import { resolveCandidateImage } from "@/lib/image-fallback";
 
 type Option = {
@@ -219,9 +219,8 @@ const profileImageSrc = resolveCandidateImage(profileImage);
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium" for="description">CV text *</label>
+        <label id="description-label" class="mb-1 block text-sm font-medium" for="description">CV text *</label>
         <RichTextField
-          client:load
           id="description"
           name="description"
           initialValue={values.description}

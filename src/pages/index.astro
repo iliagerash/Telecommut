@@ -7,9 +7,9 @@ import PublicLayout from "@/layouts/PublicLayout.astro";
 import { toAbsoluteUrl } from "@/lib/seo";
 import AdMiddle from "@/components/ads/AdMiddle.astro";
 import AdTop from "@/components/ads/AdTop.astro";
-import { Badge } from "@/components/ui/badge";
-import HomeSearchForm from "@/components/home/HomeSearchForm";
-import CategoryIcon from "@/components/home/CategoryIcon";
+import Badge from "@/components/ui/Badge.astro";
+import HomeSearchForm from "@/components/home/HomeSearchForm.astro";
+import Icon from "@/components/ui/Icon.astro";
 import { resolveEmployerImage } from "@/lib/image-fallback";
 
 export const prerender = false;
@@ -203,7 +203,7 @@ const homepageJsonLd = {
     <section class="glass-panel relative z-50 overflow-visible rounded-3xl border p-7 shadow-sm md:p-10">
       <h1 class="max-w-3xl text-4xl font-semibold tracking-tight md:text-5xl">Find your new remote job</h1>
       <p class="mt-3 max-w-3xl text-sm text-muted-foreground md:text-base">{seoIntro}</p>
-      <HomeSearchForm client:load initialQuery={query} initialCategory={category} categoryOptions={categoryOptions} />
+      <HomeSearchForm initialQuery={query} initialCategory={category} categoryOptions={categoryOptions} />
     </section>
 
     <section class="recent-jobs relative z-10">
@@ -247,7 +247,7 @@ const homepageJsonLd = {
                         <p class="mt-1 text-sm text-muted-foreground">{job.companyName || "Unknown company"}</p>
                         {
                           hasSalary ? (
-                            <Badge className="mt-2 bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
+                            <Badge class="mt-2 bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
                               {formatSalary(job.salaryMin, job.salaryMax, job.currency, job.salaryPeriod)}
                             </Badge>
                           ) : null
@@ -264,16 +264,16 @@ const homepageJsonLd = {
                       ) : null
                     }
                     <div class="mt-5 flex flex-wrap gap-2 text-xs">
-                      <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100">
+                      <Badge class="bg-sky-100 text-sky-900 hover:bg-sky-100">
                         {job.contractTitle || "Contract not specified"}
                       </Badge>
-                      <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">
+                      <Badge class="bg-amber-100 text-amber-900 hover:bg-amber-100">
                         Posted: {relativeDate(job.updatedAt)}
                       </Badge>
-                      <Badge className="bg-slate-200 text-slate-900 hover:bg-slate-200">
+                      <Badge class="bg-slate-200 text-slate-900 hover:bg-slate-200">
                         {job.categoryTitle || "Uncategorized"}
                       </Badge>
-                      <Badge className="bg-teal-100 text-teal-900 hover:bg-teal-100">
+                      <Badge class="bg-teal-100 text-teal-900 hover:bg-teal-100">
                         Hiring from: {resolveHiringFrom(job.countryGroups, job.countryName)}
                       </Badge>
                     </div>
@@ -299,7 +299,7 @@ const homepageJsonLd = {
             const content = (
               <div class="flex items-start gap-3">
                 <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
-                  <CategoryIcon name={row.icon} className="size-4" />
+                  <Icon name={row.icon} class="size-4" />
                 </span>
                 <div>
                   <h3 class="text-base font-semibold">{row.title}</h3>

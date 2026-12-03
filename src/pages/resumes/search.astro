@@ -2,7 +2,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 
 import { getAuth } from "@/auth";
-import { Badge } from "@/components/ui/badge";
+import Badge from "@/components/ui/Badge.astro";
 import { getRequestDb } from "@/db/request";
 import { authUsers, categories, contracts, countries, resumes } from "@/db/schema";
 import PublicLayout from "@/layouts/PublicLayout.astro";
@@ -222,7 +222,7 @@ function relativeDate(dateValue: Date | string | null): string {
                       }
                       {
                         resume.contractTitle ? (
-                          <Badge className="mt-2 bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
+                          <Badge class="mt-2 bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
                             {resume.contractTitle}
                           </Badge>
                         ) : null
@@ -231,7 +231,7 @@ function relativeDate(dateValue: Date | string | null): string {
                   </div>
                   {
                     salary ? (
-                      <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100">
+                      <Badge class="bg-sky-100 text-sky-900 hover:bg-sky-100">
                         {salary}
                       </Badge>
                     ) : null
@@ -249,17 +249,17 @@ function relativeDate(dateValue: Date | string | null): string {
                 }
 
                 <div class="mt-5 flex flex-wrap gap-2 text-xs">
-                  <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">
+                  <Badge class="bg-amber-100 text-amber-900 hover:bg-amber-100">
                     Posted: {relativeDate(resume.updatedAt)}
                   </Badge>
                   {
                     resume.categoryTitle ? (
-                      <Badge className="bg-slate-200 text-slate-900 hover:bg-slate-200">{resume.categoryTitle}</Badge>
+                      <Badge class="bg-slate-200 text-slate-900 hover:bg-slate-200">{resume.categoryTitle}</Badge>
                     ) : null
                   }
                   {
                     resume.countryName ? (
-                      <Badge className="bg-teal-100 text-teal-900 hover:bg-teal-100">{resume.countryName}</Badge>
+                      <Badge class="bg-teal-100 text-teal-900 hover:bg-teal-100">{resume.countryName}</Badge>
                     ) : null
                   }
                 </div>

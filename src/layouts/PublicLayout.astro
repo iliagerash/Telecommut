@@ -2,8 +2,8 @@
 import "../styles/global.css";
 import AdBottom from "@/components/ads/AdBottom.astro";
 import AdHeader from "@/components/ads/AdHeader.astro";
-import PublicDesktopNav from "@/components/navigation/PublicDesktopNav";
-import PublicMobileNav from "@/components/navigation/PublicMobileNav";
+import PublicNav from "@/components/navigation/PublicNav.astro";
+import LogoutScript from "@/components/ui/LogoutScript.astro";
 import { getAuth } from "@/auth";
 import { normalizeHeaderUserType } from "@/components/navigation/public-nav";
 import type { HeaderUserType } from "@/components/navigation/public-nav";
@@ -41,12 +41,6 @@ const nextHref = nextPath ? toAbsoluteUrl(nextPath) : null;
 const jsonLdString = serializeJsonLd(jsonLd);
 const socialImageHref = toAbsoluteUrl(socialImagePath);
 const showAds = Astro.locals.showAds;
-const gaMeasurementId =
-  String(import.meta.env.PUBLIC_GA_MEASUREMENT_ID ?? "").trim() || "G-XMPKNZB4FX";
-const gaBootstrapScript = `window.dataLayer = window.dataLayer || [];
-function gtag(){dataLayer.push(arguments);}
-gtag('js', new Date());
-gtag('config', '${gaMeasurementId.replace(/'/g, "\\'")}');`;
 let initialUserType: HeaderUserType = "guest";
 let initialUserImage = "";
 if (!Astro.isPrerendered) {
@@ -86,18 +80,6 @@ if (!Astro.isPrerendered) {
     {prevHref ? <link rel="prev" href={prevHref} /> : null}
     {nextHref ? <link rel="next" href={nextHref} /> : null}
     {jsonLdString ? <script is:inline type="application/ld+json" set:html={jsonLdString} /> : null}
-    {
-      showAds ? (
-        <>
-          <script
-            is:inline
-            async
-            src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaMeasurementId)}`}
-          ></script>
-          <script is:inline set:html={gaBootstrapScript} />
-        </>
-      ) : null
-    }
     {showAds && !noAds ? <AdHeader /> : null}
     <title>{title} | Telecommut</title>
   </head>
@@ -115,10 +97,7 @@ if (!Astro.isPrerendered) {
             <img src="/logo.png" alt="" width="26" height="26" loading="eager" />
             Telecommut
           </a>
-          <PublicDesktopNav client:load initialUserType={initialUserType} initialUserImage={initialUserImage} />
-          <div class="ml-auto md:hidden">
-            <PublicMobileNav client:load initialUserType={initialUserType} initialUserImage={initialUserImage} />
-          </div>
+          <PublicNav userType={initialUserType} userImage={initialUserImage} />
         </div>
       </header>
 
@@ -153,5 +132,6 @@ if (!Astro.isPrerendered) {
         </div>
       </footer>
     </div>
+    <LogoutScript />
   </body>
 </html>

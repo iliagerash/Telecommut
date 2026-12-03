@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 
 import { getAuth } from "@/auth";
-import { Badge } from "@/components/ui/badge";
+import Badge from "@/components/ui/Badge.astro";
 import { getRequestDb } from "@/db/request";
 import { authUsers, categories, contracts, countries, resumes } from "@/db/schema";
 import PublicLayout from "@/layouts/PublicLayout.astro";
@@ -132,20 +132,20 @@ const countryName = country?.name ?? "Unspecified";
               <h1 class="text-4xl font-semibold tracking-tight">{resume?.position}</h1>
               {candidateName ? <p class="mt-2 text-sm text-muted-foreground">{candidateName}</p> : null}
               <div class="mt-3 flex flex-wrap gap-2 text-xs">
-                <Badge className="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
+                <Badge class="bg-emerald-100 text-emerald-900 hover:bg-emerald-100">
                   {contract?.title ?? "Contract not specified"}
                 </Badge>
-                {salary ? <Badge className="bg-sky-100 text-sky-900 hover:bg-sky-100">{salary}</Badge> : null}
+                {salary ? <Badge class="bg-sky-100 text-sky-900 hover:bg-sky-100">{salary}</Badge> : null}
               </div>
             </div>
           </div>
 
           <div class="mt-5 flex flex-wrap gap-2 text-xs">
-            <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">
+            <Badge class="bg-amber-100 text-amber-900 hover:bg-amber-100">
               Posted: {relativeDate(resume?.updatedAt ?? null)}
             </Badge>
-            <Badge className="bg-slate-200 text-slate-900 hover:bg-slate-200">{categoryTitle}</Badge>
-            <Badge className="bg-teal-100 text-teal-900 hover:bg-teal-100">{countryName}</Badge>
+            <Badge class="bg-slate-200 text-slate-900 hover:bg-slate-200">{categoryTitle}</Badge>
+            <Badge class="bg-teal-100 text-teal-900 hover:bg-teal-100">{countryName}</Badge>
           </div>
 
           <article class="prose prose-sm mt-5 max-w-none" set:html={formatDescriptionHtml(resume?.description ?? "")} />

@@ -1,0 +1,24 @@
+---
+// Any element with data-logout signs the user out (better-auth endpoint), then goes home.
+// `data-menu` <details> elements close on an outside click.
+---
+
+<script is:inline>
+  document.addEventListener("click", function (event) {
+    const target = event.target instanceof Element ? event.target : null;
+    document.querySelectorAll("details[data-menu][open]").forEach(function (menu) {
+      if (!target || !menu.contains(target)) menu.removeAttribute("open");
+    });
+    const button = target && target.closest("[data-logout]");
+    if (!button) return;
+    event.preventDefault();
+    fetch("/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+      credentials: "same-origin",
+    }).finally(function () {
+      window.location.href = "/";
+    });
+  });
+</script>
