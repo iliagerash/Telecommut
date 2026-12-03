@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
+import { sanitizeHtml } from "@/lib/sanitize";
 import { contracts, jobs } from "@/db/schema";
 import { appendNotice, jobExpiresInDays, jobNow, parseJobForm, resolveRelativeReturnTo } from "@/services/jobs/form";
 import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
@@ -64,7 +65,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     currency: payload.currency,
     contractCode: payload.contractCode,
     skills: payload.skills,
-    description: payload.description,
+    description: await sanitizeHtml(payload.description),
     applyText: payload.applyText,
     status: 0,
     published: now,

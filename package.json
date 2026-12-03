@@ -16,13 +16,18 @@
     "cache:purge": "node ops/purge.mjs",
     "env:sync": "node ops/env.mjs",
     "check": "pnpm -r check && pnpm test",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test && node --test ops/test/*.test.mjs",
+    "jobs:import": "node ops/import.mjs",
+    "jobs:backfill": "node ops/import.mjs --mode backfill",
+    "jobs:expire": "node ops/import.mjs --mode expire",
+    "migrate:mysql": "node ops/migrate-mysql.mjs"
   },
   "devDependencies": {
     "typescript": "^6.0.3",
     "wrangler": "^4.166.0"
   },
   "dependencies": {
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "mysql2": "^3.26.0"
   }
 }

@@ -1,0 +1,11 @@
+# Telecommut imports. Add these lines to webadmin's crontab (crontab -e). Don't run `crontab ops/vps/crontab`: it would
+# replace the other boards' entries. cron.sh writes its own logs (~/logs/telecommut/); the redirect keeps cron from mailing.
+# The minutes differ from JobLocator's (:07/:37, 03:15, 04:45, 05:30), JobDE's (:03/:33, 03:25, 04:55, 05:40) and UJob's
+# (:18/:48, 03:40, 04:20, 05:50) lines on the same host, so no two repos run at the same moment.
+# The drip does nothing until IMPORT_ENABLED=true in the host's .env.
+
+12,42 * * * *  $HOME/Telecommut/ops/cron.sh drip   >/dev/null 2>&1
+50 3 * * *     $HOME/Telecommut/ops/cron.sh expire >/dev/null 2>&1
+# Weekly: duplicates (the importer already skips them, this catches user posts), then orphaned employer logos.
+10 5 * * 0     $HOME/Telecommut/ops/cron.sh dedupe >/dev/null 2>&1
+30 5 * * 0     $HOME/Telecommut/ops/cron.sh logos  >/dev/null 2>&1

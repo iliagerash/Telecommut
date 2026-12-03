@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { getSession } from "@/auth";
 import { getRequestDb } from "@/db/request";
+import { sanitizeHtml } from "@/lib/sanitize";
 import { contracts, resumes } from "@/db/schema";
 import { appendNotice, parseResumeForm, resolveRelativeReturnTo, resumeNow } from "@/services/resumes/form";
 import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
@@ -82,7 +83,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       currency: payload.currency,
       contractCode: payload.contractCode,
       skills: payload.skills,
-      description: payload.description,
+      description: await sanitizeHtml(payload.description),
       updatedAt: resumeNow(),
     })
     .where(and(eq(resumes.id, resumeId), eq(resumes.userId, Number(session.user.id))));
