@@ -1,0 +1,56 @@
+import type { APIRoute } from "astro";
+import { and, eq } from "drizzle-orm";
+
+import { getAuth } from "@/auth";
+import { changedRows } from "@/db";
+import { getRequestDb } from "@/db/request";
+import { jobs } from "@/db/schema";
+import { appendNotice, resolveRelativeReturnTo } from "@/services/jobs/form";
+import { resolveNormalizedUserRoleFromRecord } from "@/services/users/role-adapter";
+
+export const prerender = false;
+
+export const POST: APIRoute = async ({ request, locals }) => {
+  const session = await getAuth(locals).api.getSession({ headers: request.headers });
+  if (!session?.session?.id || !session.user?.id) {
+    return new Response(null, {
+      status: 302,
+      headers: { location: "/auth/login?next=/app/jobs/list" },
+    });
+  }
+
+  if (resolveNormalizedUserRoleFromRecord(session.user) === "candidate") {
+    return new Response(null, {
+      status: 302,
+      headers: { location: "/errors/403" },
+    });
+  }
+
+  const formData = await request.formData();
+  const jobId = Number.parseInt(String(formData.get("job_id") ?? ""), 10);
+  const returnTo = resolveRelativeReturnTo(String(formData.get("return_to") ?? ""), "/app/jobs/list");
+
+  if (!Number.isFinite(jobId) || jobId <= 0) {
+    return new Response(null, {
+      status: 303,
+      headers: { location: appendNotice(returnTo, "error", "Invalid job.") },
+    });
+  }
+
+  const db = getRequestDb(locals);
+  const deleted = await db
+    .delete(jobs)
+    .where(and(eq(jobs.id, jobId), eq(jobs.userId, Number(session.user.id))));
+
+  if (changedRows(deleted) === 0) {
+    return new Response(null, {
+      status: 303,
+      headers: { location: appendNotice(returnTo, "error", "Job not found.") },
+    });
+  }
+
+  return new Response(null, {
+    status: 303,
+    headers: { location: appendNotice(returnTo, "success", "Job deleted successfully.") },
+  });
+};

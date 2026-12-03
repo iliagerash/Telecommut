@@ -1,0 +1,44 @@
+{
+  "name": "telecommut.com",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "board": {
+    "name": "telecommut",
+    "port": 4321
+  },
+  "scripts": {
+    "dev": "astro dev --port 4321",
+    "build": "astro build",
+    "preview": "wrangler dev",
+    "astro": "astro",
+    "check": "astro check && eslint \"src/**/*.{ts,astro}\" \"tests/**/*.ts\" eslint.config.mjs vitest.config.ts drizzle.config.ts",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.9",
+    "@tailwindcss/vite": "^4.2.1",
+    "astro": "^7.4.13",
+    "bcryptjs": "^3.0.3",
+    "better-auth": "^1.4.19",
+    "drizzle-orm": "^0.45.1",
+    "tailwindcss": "^4.2.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@cloudflare/workers-types": "^5.20261121.1",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^25.3.0",
+    "astro-eslint-parser": "^1.3.0",
+    "drizzle-kit": "^0.31.9",
+    "eslint": "^10.0.1",
+    "eslint-plugin-astro": "^1.6.0",
+    "globals": "^17.3.0",
+    "miniflare": "^4.20260730.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.56.1",
+    "vitest": "^4.0.18",
+    "wrangler": "^4.166.0"
+  }
+}

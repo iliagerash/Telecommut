@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "telecommut",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "@astrojs/cloudflare/entrypoints/server",
+  "observability": { "enabled": true },
+  "assets": { "binding": "ASSETS", "directory": "./dist/client" },
+
+  // Served only on its own host; no *.workers.dev or preview URLs.
+  "routes": [
+    { "pattern": "telecommut.com", "custom_domain": true },
+    { "pattern": "www.telecommut.com", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // One database for jobs, users and everything else. US/CA board: no EU jurisdiction
+  // (location hint wnam, set by `node ops/d1-create.mjs`). The id is written by that script.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "telecommut",
+      "database_id": "PENDING-telecommut",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+
+  // Candidate photos and employer logos (public, served under /images/candidates and /images/employers).
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "telecommut-files" }],
+
+  // Verification and reset mails, the contact form: Cloudflare Email Service.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@telecommut.com"] }]
+}

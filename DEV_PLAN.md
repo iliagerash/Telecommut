@@ -33,14 +33,18 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 - [ ] Not tested in a browser with a real session (needs MariaDB): logout, the job and resume forms with the new editor. **Check after deploy:** logout, post a job with a formatted text, edit a resume.
 - Note for Stage 2: `sanitizeDescription` in `services/*/form.ts` is a regex filter; the editor now produces `<b>`/`<i>` (was `<strong>`/`<em>`). Replace it with JobLocator's allowlist sanitizer when the code moves to Workers.
 
-### Stage 1: repo layout, pnpm, Cloudflare adapter
+### Stage 1: repo layout, pnpm, Cloudflare adapter — built 2026-12-04, uncommitted
 
-- [ ] pnpm workspace as in the other repos (`packages/core` = `src/`, `boards/telecommut/` thin app with `site.ts`, `wrangler.jsonc`, `public/`, theme), `ops/` copied from JobLocator (deploy, d1-create, db-migrate, purge, run, secrets-put, new-board pieces as needed). Package scope `@telecommut/*`. Own `DEV_PLAN.md` state, runbook `ops/stage-telecommut.md`.
-- [ ] `@astrojs/node` → `@astrojs/cloudflare`; `node:crypto`/`node:fs`/`node:path` uses reviewed (`randomUUID` → Web Crypto, images → R2); env through the `cloudflare:workers` env, not `process.env`.
-- [ ] **Drizzle `mysql-core` → `sqlite-core` on D1** (`drizzle-orm/d1`): rewrite `schema.ts` (timestamps as ISO text or integers, `boolean`, `double` → `real`, `mediumtext` → `text`), regenerate the migrations as `packages/db/migrations/0001_*.sql`, replace MySQL-only SQL in services and API routes (`NOW()`, `ON DUPLICATE KEY`, `LIMIT x,y`, `RAND()` etc.).
-- [ ] **better-auth on D1** (Drizzle adapter `provider: "sqlite"`; `generateId` stays numeric for users). Check CPU: `bcryptjs` verification of the legacy `$2y$` hashes on Workers (10 rounds is fine; rehash to better-auth's scrypt on the next successful login). Mailgun mails via `fetch` (already).
-- [ ] Rate limit (`services/security/rate-limit.ts`) and spam check on the Rate Limiting binding / D1 instead of process memory.
-- [ ] `pnpm check`, existing 16 test files green (or ported).
+- [x] **Layout:** pnpm workspace, the app in `boards/telecommut/` (a single-board repo: no `packages/core`; the shared pieces arrive as `packages/traffic` in Stage 2), `packages/db/migrations`, old scripts in `ops/legacy/`. The Node version stays on the branch `node-final` (hotfixes for the current host go there).
+- [x] **Adapter:** Astro 7 + `@astrojs/cloudflare`; `wrangler.jsonc` has the bindings DB (`telecommut`, id `PENDING-telecommut`), FILES (R2 `telecommut-files`), EMAIL, and routes apex + www. Settings are read with `lib/env.ts` (`cloudflare:workers` env; `.dev.vars` locally).
+- [x] **D1:** `schema.ts` ported to `sqlite-core` (timestamps are epoch seconds, booleans 0/1); unused tables and columns dropped (`app_meta`, `seo_pages`, `subscriptions*`, `cloudflare_events`, `direct_traffic`, Stripe columns, `remember_token`); indexes on `jobs` and `resumes` added; one migration `0000_init.sql`. `affectedRows` → `changedRows()`, raw SQL → drizzle.
+- [x] **better-auth on D1** (sqlite adapter). Passwords: Laravel `$2y$` bcrypt hashes still verify (`bcryptjs`); new and reset passwords use better-auth's own hash (no rehash on login).
+- [x] **Mail:** the Cloudflare `EMAIL` binding (`services/mail/send.ts`, `sendMail`), printed to the console in dev; Mailgun removed. The sender domain needs Email Routing/Service set up on the zone (owner).
+- [x] **Images:** `/images/candidates|employers/*` read from and written to R2 (same URLs and keys).
+- [x] **IndexNow:** `lib/indexnow.ts` + `/indexnow-key.txt` (secret `INDEXNOW_KEY`); the Google Indexing and Bing code is gone.
+- [x] **Removed for Stage 2:** admin Traffic and SEO pages (nginx-log based; replaced by `packages/traffic` and the SEO check), `scripts` GA. The in-memory rate limiter stays until the Rate Limiting binding (Stage 2).
+- [x] **Tests:** Miniflare D1/R2 per test file (`tests/setup.ts`, stub for `cloudflare:workers`); 37 pass, `astro check` 0 errors, eslint clean, `wrangler deploy --dry-run` OK. Checked on a local D1 with `astro dev`: sign-up, sign-in, protected pages, photo upload and serving from R2, job create, sign-out.
+- [ ] **Owner:** `node ops/d1-create.mjs` equivalent for now: `pnpm exec wrangler d1 create telecommut --location wnam` and put the id in `wrangler.jsonc`; `wrangler r2 bucket create telecommut-files` (answer No to "add to config"); Email Service for `no-reply@telecommut.com`; secrets `BETTER_AUTH_SECRET`, `INDEXNOW_KEY`; the plain vars (they are not in `wrangler.jsonc` yet: add a `vars` block or `--var` at deploy when the ops scripts come in Stage 2).
 
 ### Stage 2: platform pieces from JobLocator
 

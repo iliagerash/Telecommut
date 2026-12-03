@@ -1,0 +1,10 @@
+{
+  "extends": ["astro/tsconfigs/strict", "../../tsconfig.base.json"],
+  "compilerOptions": {
+    "types": ["./worker-configuration.d.ts"],
+    "baseUrl": ".",
+    "paths": { "@/*": ["src/*"] }
+  },
+  "include": [".astro/types.d.ts", "src", "tests", "worker-configuration.d.ts"],
+  "exclude": ["dist"]
+}

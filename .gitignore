@@ -1,32 +1,13 @@
-# build output
+node_modules/
 dist/
-
-# generated types
 .astro/
 .wrangler/
-.local/
-public/images/candidates/
-public/images/employers/
-public/*.xml
-
-# dependencies
-node_modules/
-
-# logs
+.dev.vars
+.env
+*.env
+!.env.example
+.DS_Store
+.idea/
 logs/*
 !logs/.gitkeep
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
-# environment variables
-.env
-.env.production
-google_indexing.json
-
-# macOS-specific files
-.DS_Store
-
-# jetbrains setting folder
-.idea/
+ops/out/
