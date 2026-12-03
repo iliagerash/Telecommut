@@ -35,6 +35,13 @@
   // Verification and reset mails, the contact form: Cloudflare Email Service.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@telecommut.com"] }],
 
+  // CV parsing: Workers AI, and a queue for the slow model call (src/lib/cv/*).
+  "ai": { "binding": "AI" },
+  "queues": {
+    "producers": [{ "binding": "CV_PARSE", "queue": "cv-parse-telecommut" }],
+    "consumers": [{ "queue": "cv-parse-telecommut", "max_batch_size": 1, "max_retries": 0 }]
+  },
+
   // One row per request for the traffic analyzer (packages/traffic/src/record.ts), read by /admin through the SQL API.
   "analytics_engine_datasets": [{ "binding": "TRAFFIC", "dataset": "telecommut_traffic" }],
 

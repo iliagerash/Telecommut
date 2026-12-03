@@ -15,7 +15,7 @@ const db = boardDb();
 const now = Math.floor(Date.now() / 1000);
 const one = <T,>(sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).first<T>().catch(() => null);
 
-const [jobs, added, removed, pendingJobs, users, resumes, drip, exp] = await Promise.all([
+const [jobs, added, removed, pendingJobs, users, resumes, ai, drip, exp] = await Promise.all([
   one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs WHERE status = 1'),
   one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs WHERE status = 1 AND created_at > ?', now - 86400),
   one<{ n: number }>('SELECT COUNT(*) AS n FROM job_removals WHERE expired_at > ?', now - 86400),
@@ -25,6 +25,7 @@ const [jobs, added, removed, pendingJobs, users, resumes, drip, exp] = await Pro
     now - 7 * 86400, now - 7 * 86400,
   ),
   one<{ total: number; week: number }>('SELECT COUNT(*) AS total, SUM(created_at > ?) AS week FROM resumes', now - 7 * 86400),
+  one<{ day: number; month: number; failed: number }>("SELECT SUM(created_at > ?) AS day, COUNT(*) AS month, SUM(status != 'ok') AS failed FROM ai_calls WHERE task = 'cv_parse' AND created_at > ?", new Date(Date.now() - 86_400_000).toISOString().slice(0, 19) + 'Z', new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 19) + 'Z'),
   lastRun('import'),
   lastRun('expire'),
 ]);
@@ -77,6 +78,7 @@ const totalSources = Math.max(1, sources.reduce((a, s) => a + s.views, 0));
   <div class="cards">
     <div class="card"><b>{n(users?.total)}</b><small>users · +{n(users?.week)} in 7 days · {n(users?.active)} signed in this week · {n(users?.employers)} employers · {n(users?.google)} via Google</small></div>
     <div class="card"><b>{n(resumes?.total)}</b><small>resumes · +{n(resumes?.week)} in 7 days</small></div>
+    <div class="card"><b>{n(ai?.day)}</b><small>CV readings in 24 h · {n(ai?.month)} in 30 days · {n(ai?.failed)} did not work</small></div>
   </div>
 
   {crawlY.length > 0 && (

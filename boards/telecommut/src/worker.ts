@@ -22,6 +22,7 @@ import { readVisit, visitCookie } from "@telecommut/traffic/visit.ts";
 
 import { sessionCookieName } from "@/auth";
 import { expireWafEntries } from "@/lib/admin/waf";
+import { consumeCvParses, type CvParseMessage } from "@/lib/cv/service";
 import { refreshSeo } from "@/lib/seo/refresh";
 import { cacheMeta, lookup, normalizedUrl, refreshInBackground, store, toClient, type CacheState } from "@/lib/edge/cache";
 import { boardRules, gateConfig } from "@/lib/edge/traffic";
@@ -210,6 +211,9 @@ function fetchWithHost(request: Request, env: Env, ctx: ExecutionContext): Respo
 
 export default {
   fetch: (request, env, ctx) => fetchWithHost(request, env, ctx),
+  async queue(batch, env) {
+    await consumeCvParses(batch as MessageBatch<CvParseMessage>, env as unknown as { AI: Ai });
+  },
   async scheduled(controller, env, ctx) {
     const job = controller.cron === SEO_CRON ? refreshSeo().then((seo) => ({ seo })) : scheduled(env as unknown as Bindings);
     ctx.waitUntil(

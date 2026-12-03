@@ -123,6 +123,11 @@ const tools = [
       document.execCommand("insertText", false, text);
     });
     document.addEventListener("selectionchange", state);
+    // A script sets the text (the CV upload): HTML for the editor, in the event's detail.
+    field.addEventListener("rte-load", (event) => {
+      area.innerHTML = String((event as CustomEvent).detail ?? "");
+      sync();
+    });
     field.addEventListener("invalid", () => area.focus());
     field.form?.addEventListener("submit", sync);
     sync();

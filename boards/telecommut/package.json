@@ -23,7 +23,8 @@
     "@telecommut/traffic": "workspace:*",
     "astro": "^7.4.13",
     "drizzle-orm": "^0.45.1",
-    "tailwindcss": "^4.2.1"
+    "tailwindcss": "^4.2.1",
+    "unpdf": "^2.2.3"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

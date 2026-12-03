@@ -117,7 +117,7 @@ export const SECRETS = new Set([
  */
 const WORKER_VARS = new Set([
   'PUBLIC_APP_URL', 'SHOW_ADS', 'INDEXNOW_KEY', 'INTERNAL_API_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
-  'MAIL_FROM', 'CONTACT_EMAIL', 'PRIVACY_CONTROLLER', 'PRIVACY_ADDRESS',
+  'MAIL_FROM', 'CV_DAILY_PARSES', 'CONTACT_EMAIL', 'PRIVACY_CONTROLLER', 'PRIVACY_ADDRESS',
   // /admin: admin logins, analytics, WAF
   'ADMIN_EMAILS', 'CLOUDFLARE_ACCOUNT_ID', 'CF_ANALYTICS_TOKEN', 'CF_WAF_TOKEN', 'CF_LISTS_TOKEN', 'CF_LIST_NAME',
   // page cache purges: a Cache Purge token; CF_ZONE_ID is an optional override (the Worker looks the zone up from its domain)

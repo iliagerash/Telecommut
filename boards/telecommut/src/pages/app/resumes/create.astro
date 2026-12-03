@@ -47,6 +47,7 @@ const profileImage = String(profileUser?.image ?? session.user.image ?? "").trim
   <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
     <h1 class="text-3xl font-semibold tracking-tight">Create Resume</h1>
     <ResumeEditorForm
+      cvUpload
       action="/api/resumes/create"
       submitLabel="Update"
       returnTo="/app/resumes/list"
@@ -76,3 +77,7 @@ const profileImage = String(profileUser?.image ?? session.user.image ?? "").trim
     />
   </section>
 </PublicLayout>
+
+<script>
+  import "@/scripts/cv-upload";
+</script>
