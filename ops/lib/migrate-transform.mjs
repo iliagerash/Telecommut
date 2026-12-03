@@ -61,15 +61,39 @@ export function convertRow(table, columns, row, fallbackNow) {
   return out;
 }
 
-/** INSERT OR REPLACE statements, `per` rows each (a statement stays well under D1's size limit with long descriptions). */
-export function insertStatements(table, rows, per = 25) {
+/** D1 rejects a statement over 100 KB (SQLITE_TOOBIG); stay well under it. */
+export const MAX_STATEMENT_BYTES = 80_000;
+const bytes = (text) => Buffer.byteLength(text, 'utf8');
+
+/**
+ * INSERT OR REPLACE statements: up to `per` rows each, fewer when the rows are long (descriptions) so that no statement goes over
+ * MAX_STATEMENT_BYTES. A single row that is too long by itself has its `description` cut to fit; `onCut(table, row)` is told.
+ */
+export function insertStatements(table, rows, per = 25, onCut = () => {}) {
   if (!rows.length) return [];
   const cols = Object.keys(rows[0]);
+  const head = `INSERT OR REPLACE INTO ${table} (${cols.map((c) => `\`${c}\``).join(', ')}) VALUES\n`;
   const out = [];
-  for (let i = 0; i < rows.length; i += per) {
-    const values = rows.slice(i, i + per).map((r) => `(${cols.map((c) => lit(r[c])).join(', ')})`).join(',\n');
-    out.push(`INSERT OR REPLACE INTO ${table} (${cols.map((c) => `\`${c}\``).join(', ')}) VALUES\n${values}`);
+  let batch = [];
+  let size = bytes(head);
+  const flush = () => {
+    if (batch.length) out.push(head + batch.join(',\n'));
+    batch = [];
+    size = bytes(head);
+  };
+  for (const row of rows) {
+    let values = `(${cols.map((c) => lit(row[c])).join(', ')})`;
+    if (bytes(values) + bytes(head) > MAX_STATEMENT_BYTES && typeof row.description === 'string') {
+      const room = MAX_STATEMENT_BYTES - (bytes(values) - bytes(lit(row.description))) - bytes(head) - 200;
+      const cut = Buffer.from(row.description, 'utf8').subarray(0, Math.max(0, room)).toString('utf8').replace(/\uFFFD$/, '');
+      onCut(table, row);
+      values = `(${cols.map((c) => lit(c === 'description' ? cut : row[c])).join(', ')})`;
+    }
+    if (batch.length && (batch.length >= per || size + bytes(values) + 2 > MAX_STATEMENT_BYTES)) flush();
+    batch.push(values);
+    size += bytes(values) + 2;
   }
+  flush();
   return out;
 }
 

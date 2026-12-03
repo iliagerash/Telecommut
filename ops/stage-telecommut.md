@@ -9,8 +9,8 @@ Shell: `export PATH="$HOME/Library/pnpm/bin:$HOME/.nvm/versions/node/v26.14.0/bi
 - [ ] **Google OAuth client** for telecommut.com (redirect URI `https://telecommut.com/auth/google-callback`; the test Worker needs its own `https://telecommut.<account>.workers.dev/auth/google-callback` added) → `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
 - [ ] **Email Service** on the zone for `no-reply@telecommut.com` (sign-in links and the contact form) and Email Routing for `support@telecommut.com`.
 - [ ] **R2 bucket:** `pnpm exec wrangler r2 bucket create telecommut-files` (answer **No** to "add to config"; the binding exists). An R2 API token (Object Read & Write on that bucket) → `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
-- [ ] **Access to the old database:** either `LEGACY_DATABASE_URL` in `.env`, or SSH to the old host (`178.156.183.172`) and the old app's folder (it holds `.env` with `DATABASE_URL`): `--ssh webadmin@178.156.183.172 --app-dir ~/telecommut.com`.
-- [ ] A copy of the old images: `rsync -a webadmin@178.156.183.172:telecommut.com/public/images/ ~/telecommut-images/` (candidates ≈ 272 MB, employers ≈ 26 MB), and `brew install rclone`.
+- [x] **Access to the old database:** SSH to the old host works (key login): `--ssh webadmin@178.156.183.172 --app-dir Telecommut/telecommut.com` (the folder is relative to the home directory; no `~`).
+- [ ] A copy of the old images: `rsync -a webadmin@178.156.183.172:Telecommut/telecommut.com/public/images/ ~/telecommut-images/` (candidates ≈ 272 MB, employers ≈ 26 MB), and `brew install rclone`.
 
 ## 1. Resources and the first deploy (test Worker)
 
@@ -24,7 +24,7 @@ Check: the test Worker's home page loads (empty lists, no jobs yet); `/internal/
 ## 2. Test migration (local D1 first)
 
 ```sh
-node ops/migrate-mysql.mjs --ssh webadmin@178.156.183.172 --app-dir ~/telecommut.com            # local D1, all phases except files
+node ops/migrate-mysql.mjs --ssh webadmin@178.156.183.172 --app-dir Telecommut/telecommut.com   # local D1, all phases except files (done 2026-12-04: 5 minutes, counts match)
 cd boards/telecommut && pnpm dev                                                                  # look at / , /jobs, a job, a category, /resumes (signed in)
 ```
 Check: the report table says `yes` for every table (users: duplicates and deleted accounts are left out on purpose, the report shows them); a migrated job page shows its text; an old `/jobs/<id>` of a removed job answers 410.

@@ -44,3 +44,15 @@ test('users: deleted skipped, emails lowercased and unique, onboarded at sign-up
   assert.equal(deleted, 1);
   assert.equal(duplicates, 1);
 });
+
+test('long rows are split into statements under the D1 limit, and a row that is too long alone is cut', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, description: 'x'.repeat(20_000) }));
+  const statements = insertStatements('resumes', rows, 25);
+  assert.ok(statements.length >= 8);
+  for (const sql of statements) assert.ok(Buffer.byteLength(sql) < 80_000);
+  const cutRows = [];
+  const huge = insertStatements('resumes', [{ id: 1, description: 'é'.repeat(100_000) }], 25, (t, r) => cutRows.push(r.id));
+  assert.equal(huge.length, 1);
+  assert.ok(Buffer.byteLength(huge[0]) < 100_000);
+  assert.deepEqual(cutRows, [1]);
+});

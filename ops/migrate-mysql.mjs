@@ -54,6 +54,8 @@ const schema = schemaFromMigrations();
 const now = Math.floor(Date.now() / 1000);
 const started = Date.now();
 const log = (line) => console.log(`[${fmtDuration(Date.now() - started)}] ${line}`);
+const cut = [];
+const onCut = (table, row) => cut.push(`${table} #${row.id}`);
 
 // --- the old database ---------------------------------------------------------------------------------------
 
@@ -171,7 +173,7 @@ async function copyTable(conn, table, { where = '', convert, label = table, orde
     const [rows] = await conn.query(`SELECT * FROM \`${table}\`${where} ORDER BY \`${orderBy}\` LIMIT ? OFFSET ?`, [Math.min(500, total - offset), offset]);
     if (!rows.length) break;
     const converted = convert ? convert(rows) : rows.map((r) => convertRow(table, columns, r, now));
-    await d1Write(label, insertStatements(table, converted, per));
+    await d1Write(label, insertStatements(table, converted, per, onCut));
     written += converted.length;
     offset += rows.length;
   }
@@ -204,7 +206,7 @@ if (phases.includes('users')) {
   const [rows] = await conn.query(`SELECT * FROM auth_users${sinceWhere('updated_at', 'created_at')} ORDER BY id`);
   const { rows: users, deleted, duplicates } = convertUsers(columns, rows.slice(0, limit), now);
   log(`  auth_users: ${users.length} of ${rows.length} (${deleted} deleted accounts and ${duplicates} duplicate emails left out)`);
-  for (let i = 0; i < users.length; i += 2000) await d1Write('auth_users', insertStatements('auth_users', users.slice(i, i + 2000), 50), { per: 8 });
+  for (let i = 0; i < users.length; i += 2000) await d1Write('auth_users', insertStatements('auth_users', users.slice(i, i + 2000), 50, onCut), { per: 8 });
   results.auth_users = users.length;
 }
 if (phases.includes('resumes')) {
@@ -270,4 +272,8 @@ if (phases.includes('report')) {
   log(`done${live}`);
 }
 await conn.end();
+if (cut.length) log(`${cut.length} rows had a description over D1's 100 KB statement limit and were cut: ${cut.slice(0, 20).join(', ')}${cut.length > 20 ? ', …' : ''}`);
 log(`finished${dryRun ? ' (dry run: nothing written)' : ''}`);
+// The SSH tunnel is a child process that would keep Node alive.
+closeTunnel();
+process.exit(0);
