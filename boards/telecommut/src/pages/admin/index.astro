@@ -1,0 +1,112 @@
+---
+/** /admin: one screen to see whether the board is running: jobs and imports, people, crawlers and visitors of the last 24 hours. */
+import { aeQuery } from '@telecommut/traffic/ae.ts';
+import { DATASET } from '@telecommut/traffic/analyzer.ts';
+import { DATACENTER, KEY_CRAWLERS } from '@telecommut/traffic/classify.ts';
+import { COL, sqlString } from '@telecommut/traffic/record.ts';
+import Admin from '@/layouts/AdminPico.astro';
+import { cfAccess, crawlerStats } from '@/lib/admin/analytics';
+import { formatAge, lastRun, minutesSince, n } from '@/lib/admin/data';
+import { boardDb } from '@/lib/admin/db';
+import { readBool } from '@/lib/env';
+import { country } from '@/lib/site';
+
+const db = boardDb();
+const now = Math.floor(Date.now() / 1000);
+const one = <T,>(sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).first<T>().catch(() => null);
+
+const [jobs, added, removed, pendingJobs, users, resumes, drip, exp] = await Promise.all([
+  one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs WHERE status = 1'),
+  one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs WHERE status = 1 AND created_at > ?', now - 86400),
+  one<{ n: number }>('SELECT COUNT(*) AS n FROM job_removals WHERE expired_at > ?', now - 86400),
+  one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs WHERE status = 0'),
+  one<{ total: number; week: number; active: number; employers: number; google: number }>(
+    "SELECT COUNT(*) AS total, SUM(created_at > ?) AS week, SUM(last_login_at > ?) AS active, SUM(role = 'employer') AS employers, SUM(google_sub IS NOT NULL) AS google FROM auth_users",
+    now - 7 * 86400, now - 7 * 86400,
+  ),
+  one<{ total: number; week: number }>('SELECT COUNT(*) AS total, SUM(created_at > ?) AS week FROM resumes', now - 7 * 86400),
+  lastRun('import'),
+  lastRun('expire'),
+]);
+
+const warnings: string[] = [];
+const importEvery = minutesSince(drip?.at);
+if (readBool('IMPORT_ENABLED') && (importEvery === null || importEvery > 6 * 60)) warnings.push(`No import for ${formatAge(importEvery)}: check the scripts host's cron`);
+const expireAge = minutesSince(exp?.at);
+if (expireAge === null || expireAge > 30 * 60) warnings.push(`Expiry last ran ${formatAge(expireAge)}`);
+
+const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+const crawlY = (await crawlerStats(db, 2).catch(() => [])).filter((r) => r.day === yesterday);
+const crawlSum = (fn: (c: string) => boolean) => crawlY.filter((r) => fn(r.crawler)).reduce((a, r) => a + r.requests, 0);
+
+type Row = Record<string, string | number>;
+const access = cfAccess();
+let traffic = { views: 0, visitors: 0, botViews: 0 };
+let sources: { source: string; views: number }[] = [];
+let trafficError = '';
+if (access) {
+  try {
+    const where = `${COL.board} = ${sqlString(country.board)} AND timestamp > NOW() - INTERVAL '1' DAY AND ${COL.crawler} = '' AND ${COL.pageType} IN ('home', 'listing', 'job', 'expired')`;
+    const [views, src] = await Promise.all([
+      aeQuery<Row>(access, `SELECT ${COL.asOrg} AS org, SUM(_sample_interval) AS views, COUNT(DISTINCT ${COL.ip}) AS visitors FROM ${DATASET} WHERE ${where} GROUP BY org`),
+      aeQuery<Row>(access, `SELECT ${COL.refererHost} AS source, SUM(_sample_interval) AS views FROM ${DATASET} WHERE ${where} GROUP BY source ORDER BY views DESC LIMIT 12`),
+    ]);
+    const human = views.filter((r) => !DATACENTER.test(String(r.org ?? '')));
+    const sum = (rs: Row[], k: string) => rs.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+    traffic = { views: sum(human, 'views'), visitors: sum(human, 'visitors'), botViews: sum(views, 'views') - sum(human, 'views') };
+    sources = src.map((r) => ({ source: String(r.source || '(direct)'), views: Number(r.views) }));
+  } catch (err) {
+    trafficError = err instanceof Error ? err.message : String(err);
+  }
+}
+const maxSource = Math.max(1, ...sources.map((s) => s.views));
+const totalSources = Math.max(1, sources.reduce((a, s) => a + s.views, 0));
+---
+
+<Admin title="Overview">
+  {(pendingJobs?.n ?? 0) > 0 && <p class="warn"><a href="/admin/jobs">{pendingJobs?.n} job{(pendingJobs?.n ?? 0) > 1 ? 's' : ''} waiting for approval →</a></p>}
+
+  <h2>Jobs and Imports</h2>
+  <div class="cards">
+    <div class="card"><b>{n(jobs?.n)}</b><small>active jobs · +{n(added?.n)} in 24 h · {n(removed?.n)} expired in 24 h</small></div>
+    <div class="card"><b>{formatAge(minutesSince(drip?.at))}</b><small>last import{drip && ` · ${drip.detail}`} · last expiry {formatAge(expireAge)}</small></div>
+    <div class="card"><b class={warnings.length ? 'warn' : 'ok'}>{warnings.length ? `${warnings.length} warning${warnings.length > 1 ? 's' : ''}` : 'OK'}</b><small>{warnings.join(' · ') || 'imports and expiry are running'}</small></div>
+  </div>
+
+  <h2>People</h2>
+  <div class="cards">
+    <div class="card"><b>{n(users?.total)}</b><small>users · +{n(users?.week)} in 7 days · {n(users?.active)} signed in this week · {n(users?.employers)} employers · {n(users?.google)} via Google</small></div>
+    <div class="card"><b>{n(resumes?.total)}</b><small>resumes · +{n(resumes?.week)} in 7 days</small></div>
+  </div>
+
+  {crawlY.length > 0 && (
+    <p>
+      <strong>Crawlers yesterday:</strong> Bingbot {n(crawlSum((c) => c === 'Bingbot'))} · AI assistants {n(crawlSum((c) => KEY_CRAWLERS.includes(c) && c !== 'Bingbot'))}
+      · all crawlers {n(crawlSum(() => true))} <a href="/admin/traffic?tab=crawlers">details →</a>
+    </p>
+  )}
+
+  <h2>Visitors, Last 24 Hours</h2>
+  {!access ? (
+    <p class="muted">Analytics not configured: set CLOUDFLARE_ACCOUNT_ID and the CF_ANALYTICS_TOKEN secret.</p>
+  ) : trafficError ? (
+    <p class="bad">{trafficError}</p>
+  ) : (
+    <>
+      <div class="cards">
+        <div class="card"><b>{n(traffic.visitors)}</b><small>visitors · {n(traffic.views)} page views · {traffic.visitors ? (traffic.views / traffic.visitors).toFixed(1) : '–'} views per visitor</small></div>
+        <div class="card"><b class="muted">{n(traffic.botViews)}</b><small>data-centre page views, left out of the visitor count</small></div>
+      </div>
+      {sources.length > 0 && (
+        <table>
+          <thead><tr><th>Referring Site</th><th class="num">Page Views</th><th></th></tr></thead>
+          <tbody>
+            {sources.map((s) => (
+              <tr><td>{s.source}</td><td class="num">{n(s.views)}</td><td><span class="bar" style={`width:${Math.round((200 * s.views) / maxSource)}px`}></span>{Math.round((100 * s.views) / totalSources)}%</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  )}
+</Admin>

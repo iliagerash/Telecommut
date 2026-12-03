@@ -46,7 +46,7 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 - [x] **Tests:** Miniflare D1/R2 per test file (`tests/setup.ts`, stub for `cloudflare:workers`); 37 pass, `astro check` 0 errors, eslint clean, `wrangler deploy --dry-run` OK. Checked on a local D1 with `astro dev`: sign-up, sign-in, protected pages, photo upload and serving from R2, job create, sign-out.
 - [ ] **Owner:** D1 `telecommut` created (id in `wrangler.jsonc`, 2026-12-04); still to do: `wrangler r2 bucket create telecommut-files` (answer No to "add to config"); Email Service for `no-reply@telecommut.com`; secrets `INTERNAL_API_TOKEN`, `INDEXNOW_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; the plain vars (they are not in `wrangler.jsonc` yet: add a `vars` block or `--var` at deploy when the ops scripts come in Stage 2).
 
-### Stage 2: platform pieces from JobLocator — 2a built 2026-12-04 (uncommitted), 2b open
+### Stage 2: platform pieces from JobLocator — 2a and 2b built 2026-12-04 (uncommitted)
 
 **2a, built:**
 - [x] **Worker entry** `src/worker.ts` (reduced from the other boards': one host, www → apex 301): Cache API page cache (`lib/edge/cache.ts`; key without query string except `page`, `position`, `category`, `category_id`; sessions bypass; skipped under `astro dev` and on `*.workers.dev`), tag purge, crawlers' `If-Modified-Since` → 304, ad gate + HTMLRewriter strip (`data-ad`, `data-ad-loader` markup in `components/ads/*`), visit cookie, one Analytics Engine row per request (`telecommut_traffic`), cron every 6 hours for the crawler and firewall rollups.
@@ -58,11 +58,14 @@ The work plan for **telecommut.com**, the one board that is **already Astro** (A
 - [x] Checked on `wrangler dev`: page cache miss then hit, session bypass, the gate strips ads for a data-centre visitor and keeps them for Mediapartners-Google. 43 tests pass.
 - Note for Stage 3: **D1 allows 100 bound variables per statement** (a `jobs` insert is 26 columns: 3 rows at most); the migration script must use `wrangler d1 execute --file` with literal SQL, as `ops/migrate-laravel.mjs` does.
 
-**2b, still to do (admin and SEO):**
-- [ ] `/admin` pages from JobLocator: Overview, **Traffic** (analyzer, suspects, crawlers; `packages/traffic/analyzer.ts` is in place, the pages and `lib/admin/*` are not), **WAF** (`packages/traffic/waf/*`, its tables `waf_*` in the board DB since the zone has one board, the `$cloud_bots` tools), SEO check (nightly cron, Google URL inspection with the service JSON; Bing from `page_crawls`). Keep the existing Jobs, Resumes, Users moderation pages.
-- [ ] `/admin` responses: `no-store`, `noindex`, no ads, `referrer-policy: same-origin`; admin menu order as on the other boards.
-- [ ] Rate Limiting binding for the contact form (still in memory).
-- [ ] Remote checks that need the owner's resources: `/internal/diag`-style tag-purge check against the zone (JBP §19).
+**2b, built 2026-12-04 (uncommitted):**
+- [x] **`/admin`** (copied from the other boards, adapted): **Overview** (active jobs, +24 h, expired, last import and expiry with warnings, users, resumes, crawlers yesterday, visitors of the last 24 hours), **Traffic** with four tabs: Bots (suspect IPs, subnets and user agents with WAF actions), Statistics, Crawlers, Settings (the ad gate's own rules, the zone's WAF destinations, snapshots and rollback, the `$cloud_bots` copy), the WAF preview/apply pages, **SEO** (Google URL Inspection status of the home page, the job list, the category pages and the 40 newest jobs; Bing's last crawl from `page_crawls`; "Check Now" and the nightly cron at 02:29). They use the Pico shell (`layouts/AdminPico.astro`); the older Jobs, Resumes and Employers pages keep their Tailwind shell, both menus list the same six items.
+- [x] **Behaviour:** admins are the `ADMIN_EMAILS` logins; every `/admin` response is `no-store`, `noindex`, `referrer-policy: same-origin`; a cross-origin POST to `/admin` is refused (403); the Worker's page cache and ad gate skip `/admin`.
+- [x] **Data:** migration `0002_admin.sql` (`admin_actions`, `waf_*`, `seo_pages`; the zone has one board, so the WAF tables live in the board database). The Worker cron also expires WAF entries and refreshes `$cloud_bots`. The importer endpoints note their last run in `traffic_state` for the Overview.
+- [x] Checked locally on `astro dev` with a signed-in admin: all pages render, a traffic rule can be added and removed, a cross-origin POST is refused. The WAF write actions and the Google check were **not** exercised (they change the real zone / need the service JSON).
+- **No browser beacon on this board:** Statistics counts visitors from the Worker's request rows (distinct IPs, crawlers and data-centre networks left out), and the analyzer has no "this client ran JavaScript" signal; `/api/autocomplete` counts as a real-user marker. Add a beacon later if the bot lists get noisy.
+- [ ] **Owner, to use them:** `CF_WAF_TOKEN` and `CF_LISTS_TOKEN` as Worker secrets for the WAF tools; the Search Console service account JSON as the secret `GOOGLE_SERVICE_JSON` (`wrangler secret put GOOGLE_SERVICE_JSON < key.json`) with the account added to the property `https://telecommut.com/`; the zone's WAF inventory/destinations set up once in Traffic → Settings.
+- [ ] Still open from Stage 2: Rate Limiting binding for the contact form (in memory today), the remote tag-purge check (JBP §19), converting the three Tailwind admin pages to the Pico shell if the mixed look bothers.
 
 ### Stage 3: importer and the Laravel-free migration — built 2026-12-04 (uncommitted)
 

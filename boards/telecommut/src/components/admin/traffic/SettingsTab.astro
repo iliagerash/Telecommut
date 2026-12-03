@@ -1,0 +1,168 @@
+---
+/**
+ * Traffic → Settings (ADMIN_FIXES_PLAN.md §6.5): the board's ad rules, then the
+ * zone's WAF setup (the former /admin/waf): destinations, rules of the zone and
+ * snapshots with rollback. The actions post to /admin/traffic (pages/admin/traffic.astro).
+ */
+import type { TrafficRule } from '@telecommut/traffic/gate.ts';
+import { ACTION_LABEL, cloudBots, RULE_ACTIONS, snapshots, zoneRules, destinations as loadDestinations, type RuleAction } from '@telecommut/traffic/waf/service.ts';
+import { formatAge, minutesSince } from '@/lib/admin/data';
+import { wafContext, wafMissing } from '@/lib/admin/waf';
+import { boardDb } from '@/lib/admin/db';
+
+const admin = Astro.locals.admin!;
+const db = boardDb();
+const action = '/admin/traffic?tab=settings';
+
+type Rule = TrafficRule & { id: number; note: string | null; expires_at: string | null; created_by: string; created_at: string };
+const { results: rules } = await db
+  .prepare('SELECT id, kind, value, action, note, expires_at, created_by, created_at FROM traffic_rules ORDER BY created_at DESC')
+  .all<Rule>()
+  .catch(() => ({ results: [] as Rule[] }));
+
+const off = wafMissing();
+let error = '';
+let data: { zone: string; listsToken: boolean; rules: Awaited<ReturnType<typeof zoneRules>>['rules']; dests: Awaited<ReturnType<typeof loadDestinations>>; snaps: Awaited<ReturnType<typeof snapshots>>; list: Awaited<ReturnType<typeof cloudBots>> | null } | null = null;
+if (!off) {
+  try {
+    const ctx = await wafContext(admin);
+    const [zr, ds, ss, list] = await Promise.all([zoneRules(ctx, true), loadDestinations(ctx), snapshots(ctx, 40), cloudBots(ctx).catch(() => null)]);
+    data = { zone: ctx.zone, listsToken: Boolean(ctx.listsToken), rules: zr.rules, dests: ds, snaps: ss, list };
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+}
+
+// Possible targets per action: an existing set clause of the right kind, or "append a clause".
+const targets = (a: RuleAction) => {
+  const fam = a.endsWith('-ip') ? 'ip-set' : a.endsWith('-asn') ? 'asn-set' : null;
+  const out: { value: string; label: string }[] = [];
+  for (const r of data?.rules ?? []) {
+    if (r.analysis.class === 'complex') continue;
+    const name = r.description || r.id.slice(0, 8);
+    if (fam) r.analysis.clauses.forEach((c, i) => { if (c.kind === fam && !c.host) out.push({ value: `${r.id}|${i}`, label: `${name} (${r.action}) · set ${i + 1}, ${c.values.length} values` }); });
+    out.push({ value: `${r.id}|`, label: `${name} (${r.action}) · append a clause` });
+  }
+  return out;
+};
+const classLabel = { simple: 'simple OR-list', guarded: 'OR-list with a guard', complex: 'complex (read-only)' };
+const when = (t: string) => t.slice(0, 19).replace('T', ' ');
+---
+
+<section id="settings">
+  <h2>Ad Rules ({rules.length})</h2>
+  <p class="muted"><small>On top of the defaults (aggregator UAs, the cloud, meta and indeed ASN groups, data-centre networks). no-ads: never ads; allow-no-ads: tolerated, no ads, hidden from suspects; good: hidden from suspects.</small></p>
+  <form method="post" action={action} class="inline" data-ajax>
+    <input type="hidden" name="op" value="rule-add" />
+    <select name="kind"><option value="ip">IP</option><option value="cidr">CIDR</option><option value="asn">ASN</option><option value="ua">UA substring</option></select>
+    <input name="value" placeholder="Value" required />
+    <select name="rule"><option value="no-ads">no-ads</option><option value="allow-no-ads">allow-no-ads</option><option value="good">good</option></select>
+    <input name="note" placeholder="Note" />
+    <input name="days" type="number" min="0" placeholder="Expires in days" style="width:10rem" />
+    <button type="submit">Add</button>
+  </form>
+  {rules.length > 0 && (
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Kind</th><th>Value</th><th>Action</th><th>Note</th><th>Expires</th><th>By</th><th></th></tr></thead>
+        <tbody>{rules.map((r) => (
+          <tr>
+            <td>{r.kind}</td><td class="wrap"><code>{r.value}</code></td><td>{r.action}</td><td class="wrap"><small>{r.note}</small></td>
+            <td>{r.expires_at?.slice(0, 10) ?? ''}</td><td><small>{r.created_by} · {r.created_at.slice(0, 10)}</small></td>
+            <td><form method="post" action={action} class="inline" data-ajax><input type="hidden" name="op" value="rule-del" /><input type="hidden" name="id" value={String(r.id)} /><button class="secondary" data-confirm="Remove this rule?">Remove</button></form></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  )}
+
+  {off && <p class="muted">The WAF tools are off: {off}. CF_LISTS_TOKEN (Account Filter Lists Edit) adds the $cloud_bots action.</p>}
+  {error && <p class="bad">WAF: {error}</p>}
+  {data && (
+    <>
+      <h2>Destinations</h2>
+      <p class="muted"><small>Zone <strong>{data.zone}</strong>, shared by every board on it: destinations and snapshots are the same on each board. Changes go to one rule at a time, are checked by re-parsing, and can be rolled back.</small></p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Action</th><th>Writes To</th><th></th></tr></thead>
+          <tbody>
+            {RULE_ACTIONS.map((a) => {
+              const d = data!.dests.find((x) => x.action === a);
+              return (
+                <tr>
+                  <td>{ACTION_LABEL[a]}</td>
+                  <td class="wrap">{d ? <>{d.rule_name || d.rule_id}{d.clause !== null ? ` · set ${d.clause + 1}` : ' · append'}</> : <span class="muted">none (the action is disabled)</span>}</td>
+                  <td>
+                    <form method="post" action={action} class="inline" data-ajax>
+                      <input type="hidden" name="op" value="dest-set" /><input type="hidden" name="action" value={a} />
+                      <select name="target" required>
+                        <option value="">Choose…</option>
+                        {targets(a).map((t) => <option value={t.value} selected={d ? t.value === `${d.rule_id}|${d.clause ?? ''}` : false}>{t.label}</option>)}
+                      </select>
+                      <button type="submit">Save</button>
+                    </form>
+                    {d && <form method="post" action={action} class="inline" data-ajax><input type="hidden" name="op" value="dest-del" /><input type="hidden" name="action" value={a} /><button class="secondary" data-confirm="Remove this destination?">Remove</button></form>}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr>
+              <td>{ACTION_LABEL['cloud-bots']}</td>
+              <td colspan="2">
+                {!data.listsToken ? <small class="muted">off: CF_LISTS_TOKEN not set</small> : (
+                  <form method="post" action={action} class="inline" data-ajax>
+                    <span>{data.list ? `${data.list.items.length} items` : '–'}</span>
+                    <small class="muted">synced {data.list?.fetchedAt ? formatAge(minutesSince(data.list.fetchedAt)) : 'never'}</small>
+                    <input type="hidden" name="op" value="list-refresh" />
+                    <button class="secondary" type="submit">Sync Now</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>Rules of the Zone ({data.rules.length})</h2>
+      {data.rules.length === 0 && <p class="muted">No custom rules.</p>}
+      {data.rules.map((r) => (
+        <details>
+          <summary>
+            <strong>{r.description || r.id}</strong> <small class="muted">· {r.action}{r.enabled === false ? ' · disabled' : ''} · {classLabel[r.analysis.class]} · {r.expression.length} chars</small>
+          </summary>
+          {r.analysis.class !== 'complex' && (
+            <table><tbody>{r.analysis.clauses.map((c, i) => <tr><td>{i + 1}</td><td>{c.kind}{c.host ? ` (only ${c.host})` : ''}</td><td class="wrap"><small>{c.values.slice(0, 40).join(' ')}{c.values.length > 40 ? ` … +${c.values.length - 40}` : ''}</small></td></tr>)}</tbody></table>
+          )}
+          {r.analysis.guard && <p><small>Guard: <code>{r.analysis.guard}</code></small></p>}
+          {r.analysis.error && <p class="warn"><small>Not parsed: {r.analysis.error}</small></p>}
+          <pre class="expr">{r.expression}</pre>
+        </details>
+      ))}
+
+      <h2>Snapshots ({data.snaps.length})</h2>
+      {data.snaps.length === 0 && <p class="muted">No changes made with the tool yet.</p>}
+      {data.snaps.map((s) => (
+        <details>
+          <summary><small>{when(s.created_at)} · {s.rule_name || s.rule_id} · {s.summary} · {s.actor} ({s.board}){s.rolled_back_at ? ` · rolled back ${when(s.rolled_back_at)}` : ''}</small></summary>
+          {s.target === 'list' ? (
+            <>
+              {s.after && <><p><small>Added</small></p><pre class="expr">{s.after}</pre></>}
+              {s.before && <><p><small>Removed</small></p><pre class="expr">{s.before}</pre></>}
+            </>
+          ) : (
+            <>
+              <p><small>Before</small></p><pre class="expr">{s.before}</pre>
+              <p><small>After</small></p><pre class="expr">{s.after}</pre>
+            </>
+          )}
+          {!s.rolled_back_at && !(s.target === 'list' && s.summary.startsWith('rollback of')) && (
+            <form method="post" action={action} class="inline" data-ajax>
+              <input type="hidden" name="op" value="rollback" /><input type="hidden" name="id" value={String(s.id)} />
+              <button class="secondary" data-confirm={s.target === 'list' ? `Remove the items of this change from ${s.rule_name}?` : 'Put the rule back to its expression before this change?'}>Roll Back</button>
+            </form>
+          )}
+        </details>
+      ))}
+    </>
+  )}
+</section>

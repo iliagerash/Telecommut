@@ -1,0 +1,122 @@
+---
+/**
+ * /admin/traffic (DEV_PLAN.md A5/A6, JBP §8; ADMIN_FIXES_PLAN.md §6): four tabs,
+ * each loading only its own data:
+ *   Bots (default)  suspect subnets yesterday and in the last 6 hours, with WAF actions;
+ *   Statistics      visitors, funnel, ad gate and cache (7 days);
+ *   Crawlers        job pages crawled, requests per crawler;
+ *   Settings        the board's ad rules and the zone's WAF setup (the former /admin/waf).
+ * POST: the Settings actions, answered as JSON for scripts/admin.ts.
+ */
+import { isIpOrCidr } from '@telecommut/traffic/classify.ts';
+import { ACTION_LABEL, cloudBots, removeDestination, rollback, RULE_ACTIONS, setDestination, type RuleAction } from '@telecommut/traffic/waf/service.ts';
+import BotsTab from '@/components/admin/traffic/BotsTab.astro';
+import CrawlersTab from '@/components/admin/traffic/CrawlersTab.astro';
+import SettingsTab from '@/components/admin/traffic/SettingsTab.astro';
+import StatisticsTab from '@/components/admin/traffic/StatisticsTab.astro';
+import Admin from '@/layouts/AdminPico.astro';
+import { adminJson, wantsJson } from '@/lib/admin/ajax';
+import { logAction } from '@/lib/admin/data';
+import { boardHosts, readHost } from '@/lib/admin/hosts';
+import { country } from '@/lib/site';
+import { wafContext } from '@/lib/admin/waf';
+import { boardDb, readForm } from '@/lib/admin/db';
+import { invalidateRules } from '@/lib/edge/traffic';
+
+const TABS = [['bots', 'Bots'], ['statistics', 'Statistics'], ['crawlers', 'Crawlers'], ['settings', 'Settings']] as const;
+type Tab = (typeof TABS)[number][0];
+const requested = Astro.url.searchParams.get('tab');
+const tab: Tab = TABS.some(([t]) => t === requested) ? (requested as Tab) : 'bots';
+const admin = Astro.locals.admin!;
+// Family D: one host (a city, www) or all of them; applies to the Bots, Statistics and Crawlers tabs (readHost, lib/admin/hosts.ts).
+const hosts = country.cities ? boardHosts(country) : [];
+const host = readHost(Astro.url, country);
+const tabHref = (t: string) => `/admin/traffic?${new URLSearchParams({ ...(t === 'bots' ? {} : { tab: t }), ...(host ? { host } : {}) })}`.replace(/\?$/, '');
+const iso = () => `${new Date().toISOString().slice(0, 19)}Z`;
+
+// --- actions (Settings) ---------------------------------------------------------------------
+let note = '';
+let noteBad = false;
+if (Astro.request.method === 'POST') {
+  const form = await readForm(Astro.request);
+  const op = String(form.get('op'));
+  const db = boardDb();
+  try {
+    if (op === 'rule-add') {
+      const kind = String(form.get('kind'));
+      const value = String(form.get('value') ?? '').trim();
+      const action = String(form.get('rule'));
+      const days = Number(form.get('days') ?? 0);
+      const valid = ['ip', 'cidr', 'asn', 'ua'].includes(kind) && ['no-ads', 'allow-no-ads', 'good'].includes(action) &&
+        (kind === 'asn' ? /^\d+$/.test(value) : kind === 'ua' ? value.length >= 4 && value.length <= 200 : isIpOrCidr(value));
+      if (!valid) throw new Error('Bad rule: check the kind and the value.');
+      const expires = days > 0 ? `${new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 19)}Z` : null;
+      await db.prepare(
+        `INSERT INTO traffic_rules (kind, value, action, note, expires_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (kind, value) DO UPDATE SET action = excluded.action, note = excluded.note, expires_at = excluded.expires_at, created_by = excluded.created_by, created_at = excluded.created_at`,
+      ).bind(kind, value, action, String(form.get('note') ?? '').slice(0, 200) || null, expires, admin, iso()).run();
+      await logAction(admin, `traffic_rule_${action}`, `${kind}:${value}`.slice(0, 200), { expires });
+      invalidateRules();
+      note = `Rule saved: ${action} for ${kind} ${value}. The ad gate picks it up within a minute.`;
+    } else if (op === 'rule-del') {
+      const id = Number(form.get('id'));
+      const r = await db.prepare('DELETE FROM traffic_rules WHERE id = ? RETURNING kind, value, action').bind(id).first<{ kind: string; value: string; action: string }>();
+      if (r) await logAction(admin, 'traffic_rule_delete', `${r.kind}:${r.value}`.slice(0, 200), { action: r.action });
+      invalidateRules();
+      note = 'Rule removed.';
+    } else if (op === 'dest-set' || op === 'dest-del' || op === 'list-refresh' || op === 'rollback') {
+      const ctx = await wafContext(admin);
+      if (op === 'dest-set') {
+        const action = String(form.get('action')) as RuleAction;
+        if (!(RULE_ACTIONS as readonly string[]).includes(action)) throw new Error('Bad action.');
+        const [ruleId, clauseRaw] = String(form.get('target')).split('|');
+        if (!ruleId) throw new Error('Choose a rule.');
+        await setDestination(ctx, action, ruleId, clauseRaw === '' || clauseRaw === undefined ? null : Number(clauseRaw));
+        await logAction(admin, 'waf_destination', `${ctx.zone}:${action}`, { rule: ruleId, clause: clauseRaw });
+        note = `Destination for "${ACTION_LABEL[action]}" saved.`;
+      } else if (op === 'dest-del') {
+        const action = String(form.get('action')) as RuleAction;
+        await removeDestination(ctx, action);
+        await logAction(admin, 'waf_destination_remove', `${ctx.zone}:${action}`);
+        note = 'Destination removed.';
+      } else if (op === 'list-refresh') {
+        const r = await cloudBots(ctx, true);
+        await logAction(admin, 'waf_list_refresh', `${ctx.accountId}:${ctx.listName}`, { items: r.items.length });
+        note = `Re-read $${ctx.listName} from Cloudflare: ${r.items.length} items.`;
+      } else {
+        const r = await rollback(ctx, Number(form.get('id')));
+        await logAction(admin, 'waf_rollback', `${ctx.zone}:snapshot#${form.get('id')}`, r);
+        note = r.detail;
+        noteBad = !r.ok;
+      }
+    } else throw new Error('Unknown action.');
+  } catch (err) {
+    note = err instanceof Error ? err.message : String(err);
+    noteBad = true;
+  }
+  if (wantsJson(Astro.request)) return adminJson({ ok: !noteBad, message: note });
+}
+---
+
+<Admin title="Traffic">
+  <nav class="tabs page-tabs" aria-label="Traffic">
+    {TABS.map(([t, label]) => <a href={tabHref(t)} aria-current={t === tab ? 'true' : undefined}>{label}</a>)}
+  </nav>
+  {hosts.length > 0 && tab !== 'settings' && (
+    <form method="get" class="host-filter">
+      <input type="hidden" name="tab" value={tab} />
+      <label>Host
+        <select name="host" onchange="this.form.submit()">
+          <option value="">All hosts</option>
+          {hosts.map((h) => <option value={h} selected={h === host}>{h}</option>)}
+        </select>
+      </label>
+      <noscript><button type="submit">Show</button></noscript>
+    </form>
+  )}
+  {note && <p class={noteBad ? 'bad' : 'ok'}>{note}</p>}
+  {tab === 'bots' && <BotsTab />}
+  {tab === 'statistics' && <StatisticsTab />}
+  {tab === 'crawlers' && <CrawlersTab />}
+  {tab === 'settings' && <SettingsTab />}
+</Admin>

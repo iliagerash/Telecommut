@@ -1,0 +1,142 @@
+---
+/**
+ * Traffic → Bots (ADMIN_FIXES_PLAN.md §6.2), laid out like the Workus Traffic page:
+ *   - cards for yesterday: date, Worker requests, firewall events, blocks, challenges;
+ *   - "Bots Yesterday": the analyzer's suspect /24 and /64 prefixes;
+ *   - "Bots Last 6 Hours", with its own cards (as JobRadars: new today, recurring, active now).
+ * Rows already covered by a zone rule or $cloud_bots are greyed with a badge.
+ */
+import { botSubnets, seenTimes, totalRequests, windows, type BotSubnet, type Window } from '@telecommut/traffic/analyzer.ts';
+import { ipInCidr } from '@telecommut/traffic/classify.ts';
+import type { TrafficRule } from '@telecommut/traffic/gate.ts';
+import { FW_MITIGATED } from '@telecommut/traffic/rollup.ts';
+import { coverage, destinations as loadDestinations, type Badge } from '@telecommut/traffic/waf/service.ts';
+import { cfAccess } from '@/lib/admin/analytics';
+import { readHost } from '@/lib/admin/hosts';
+import { nf } from '@/lib/admin/data';
+import { wafContext, wafMissing } from '@/lib/admin/waf';
+import { boardDb } from '@/lib/admin/db';
+import { country } from '@/lib/site';
+import BotTable from './BotTable.astro';
+
+const admin = Astro.locals.admin!;
+const access = cfAccess();
+const db = boardDb();
+const host = readHost(Astro.url, country);
+const w = windows(host);
+const isoTs = (t: string) => `${t.replace(' ', 'T')}Z`;
+
+const { results: rules } = await db.prepare('SELECT kind, value, action FROM traffic_rules').all<TrafficRule>().catch(() => ({ results: [] as TrafficRule[] }));
+
+/** Firewall events (block/challenge) per IP in a window. */
+async function fwByIp(win: Window): Promise<Map<string, number>> {
+  const { results } = await db
+    .prepare(`SELECT ip, COUNT(*) AS n FROM firewall_events WHERE at >= ? AND at < ? AND ${FW_MITIGATED}${host ? ' AND host = ?' : ''} GROUP BY ip`)
+    .bind(isoTs(win.from), isoTs(win.to), ...(host ? [host] : []))
+    .all<{ ip: string; n: number }>()
+    .catch(() => ({ results: [] as { ip: string; n: number }[] }));
+  return new Map(results.map((r) => [r.ip, r.n]));
+}
+
+const [fwY, fw6, fwCards] = await Promise.all([
+  fwByIp(w.yesterday),
+  fwByIp(w.last6h),
+  db
+    .prepare(`SELECT COUNT(*) AS events, SUM(action = 'block') AS blocks, SUM(action LIKE '%challenge%') AS challenges FROM firewall_events WHERE at >= ? AND at < ? AND ${FW_MITIGATED}${host ? ' AND host = ?' : ''}`)
+    .bind(isoTs(w.yesterday.from), isoTs(w.yesterday.to), ...(host ? [host] : []))
+    .first<{ events: number; blocks: number | null; challenges: number | null }>()
+    .catch(() => null),
+]);
+
+let error = '';
+let yesterday: BotSubnet[] = [];
+let last6h: BotSubnet[] = [];
+let requests = 0;
+let seen = new Map<string, { first: string; last: string }>();
+const analyzerP = (async () => {
+  if (!access) return;
+  try {
+    const o = (blockedByIp: Map<string, number>) => ({ board: country.board, homeCountry: country.isoCode, rules, blockedByIp });
+    [yesterday, last6h, requests] = await Promise.all([
+      botSubnets(access, o(fwY), w.yesterday),
+      botSubnets(access, o(fw6), w.last6h),
+      totalRequests(access, country.board, w.yesterday),
+    ]);
+    seen = await seenTimes(access, country.board, last6h.map((r) => r.key));
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+})();
+
+// WAF coverage and destinations (A6).
+const wafOff = wafMissing();
+let coverageError = '';
+let dest: Record<string, string> = {};
+let lists = false;
+const wafP = (async () => {
+  if (wafOff) return null;
+  try {
+    const ctx = await wafContext(admin);
+    lists = Boolean(ctx.listsToken);
+    const [cov, ds] = await Promise.all([coverage(ctx), loadDestinations(ctx)]);
+    dest = Object.fromEntries(ds.map((d) => [d.action, d.rule_name || d.rule_id]));
+    coverageError = cov.error ?? '';
+    return cov;
+  } catch (err) {
+    coverageError = err instanceof Error ? err.message : String(err);
+    return null;
+  }
+})();
+const [, cov] = await Promise.all([analyzerP, wafP]);
+
+const badges: Record<string, Badge[]> = {};
+if (cov) for (const r of [...yesterday, ...last6h]) badges[r.key] ??= [...cov.forPrefix(r.key), ...(/^\d+$/.test(r.asn) ? cov.forAsn(r.asn) : [])];
+const fwFor = (rows: BotSubnet[], byIp: Map<string, number>) => {
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    let n = 0;
+    for (const [ip, c] of byIp) if (ipInCidr(ip, r.key)) n += c;
+    out[r.key] = n;
+  }
+  return out;
+};
+
+// The 6-hour cards, over the subnets of the 6-hour table.
+const todayStart = w.today.from;
+const hourAgo = new Date(Date.now() - 3_600_000).toISOString().replace('T', ' ').slice(0, 19);
+const times = last6h.map((r) => seen.get(r.key)).filter((x): x is { first: string; last: string } => Boolean(x));
+const newToday = times.filter((t) => t.first >= todayStart).length;
+const recurring = times.filter((t) => t.first < todayStart && t.last >= todayStart).length;
+const activeNow = times.filter((t) => t.last >= hourAgo).length;
+---
+
+<section id="bots" data-waf-on={wafOff ? undefined : '1'} data-dest-challenge-ua={dest['challenge-ua'] ? '1' : undefined} data-dest-block-ua={dest['block-ua'] ? '1' : undefined}>
+  {!access && <p class="muted">Analytics not configured: set CLOUDFLARE_ACCOUNT_ID and the CF_ANALYTICS_TOKEN secret (Account Analytics Read, Zone Analytics Read).</p>}
+  {error && <p class="bad">Analyzer: {error}</p>}
+  {wafOff ? <p class="muted"><small>WAF coverage and actions are off: {wafOff}.</small></p> : coverageError && <p class="warn"><small>WAF: {coverageError}</small></p>}
+  <p class="muted" id="waf-changed" hidden><small>The zone's WAF changed since this page loaded. <a href="">Reload</a> to update the badges.</small></p>
+
+  <div class="cards">
+    <div class="card"><small>Analysis Date</small><b>{w.yesterday.from.slice(0, 10)}</b></div>
+    <div class="card"><small>Worker Requests</small><b>{nf.format(requests)}</b></div>
+    <div class="card"><small>Firewall Events</small><b>{nf.format(fwCards?.events ?? 0)}</b></div>
+    <div class="card"><small>Blocks</small><b class="bad">{nf.format(fwCards?.blocks ?? 0)}</b></div>
+    <div class="card"><small>Challenges</small><b class="warn">{nf.format(fwCards?.challenges ?? 0)}</b></div>
+  </div>
+
+  <h2>Bots Yesterday ({yesterday.length})</h2>
+  <BotTable rows={yesterday} badges={badges} fw={fwFor(yesterday, fwY)} dest={dest} lists={lists} />
+
+  <h2>Bots Last 6 Hours ({last6h.length})</h2>
+  <div class="cards">
+    <div class="card"><small>New Today</small><b class="bad">{newToday}</b></div>
+    <div class="card"><small>Recurring</small><b class="warn">{recurring}</b></div>
+    <div class="card"><small>Active Now</small><b>{activeNow}</b></div>
+  </div>
+  <BotTable rows={last6h} badges={badges} fw={fwFor(last6h, fw6)} dest={dest} lists={lists} />
+  <p class="muted"><small>Suspect subnets: ≥ 30 requests from ≥ 3 IPs of one /24 or /64, no utm_source with a referer, few real-user requests, not mostly a named crawler. Greyed: covered by a WAF rule or $cloud_bots. Select part of a user agent to challenge or block it.</small></p>
+</section>
+
+<script>
+  import '@/scripts/admin-bots.ts';
+</script>

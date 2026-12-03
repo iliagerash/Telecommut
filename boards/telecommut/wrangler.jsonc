@@ -45,6 +45,6 @@
     { "name": "PAGE_RATE", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
   ],
 
-  // Crawler and firewall rollups every 6 hours (zone analytics keep about two days).
-  "triggers": { "crons": ["20 */6 * * *"] }
+  // Crawler and firewall rollups and the WAF entry expiry every 6 hours (zone analytics keep about two days); the SEO check nightly.
+  "triggers": { "crons": ["20 */6 * * *", "29 2 * * *"] }
 }

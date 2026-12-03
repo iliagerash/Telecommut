@@ -1,0 +1,149 @@
+---
+/**
+ * /admin/seo: the watched pages (home, job list, categories, newest jobs) in one table, as
+ * on Workus (ADMIN_FIXES_PLAN.md §7): Google's index status (URL Inspection API,
+ * nightly cron at 02:29 UTC, lib/seo/refresh.ts), Google's and Bing's last crawl
+ * (Bing from our own request log, page_crawls, verified hits only), links to both
+ * engines' inspection tools, and subtotals per group. "Check Now" posts through
+ * scripts/admin.ts (seconds counter) and refreshes the table.
+ */
+import Admin from '@/layouts/AdminPico.astro';
+import { adminJson, wantsJson } from '@/lib/admin/ajax';
+import { logAction } from '@/lib/admin/data';
+import { readForm } from '@/lib/admin/db';
+import { bingInspectLink, googleInspectLink } from '@/lib/seo/engines';
+import { liveBingSite, liveSite, liveUrl, SEO_KINDS, seoHubs, type Hub, type HubKind } from '@/lib/seo/hubs';
+import { refreshSeo, seoEnv, type SeoRow } from '@/lib/seo/refresh';
+
+const e = seoEnv();
+let message = '';
+let error = '';
+if (Astro.request.method === 'POST') {
+  await readForm(Astro.request);
+  try {
+    // Every tracked page, like the nightly run (a few hundred inspections, about a minute).
+    const r = await refreshSeo();
+    await logAction(Astro.locals.admin!, 'seo_check', 'hubs', r);
+    const g = r.google as { ok?: number; failed?: number; stopped?: string; lastError?: string } | undefined;
+    if (r.skipped) error = `Not checked: ${r.skipped}.`;
+    else if (g?.failed) error = `Google: ${g.ok ?? 0} checked, ${g.failed} failed${g.stopped ? `, stopped ${g.stopped}` : ''}${g.lastError ? ` · ${g.lastError}` : ''}`;
+    else message = `Google checked all ${g?.ok ?? 0} pages.`;
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+  if (wantsJson(Astro.request)) return adminJson({ ok: !error, message: error || message });
+}
+
+const hubs = await seoHubs();
+let rows = new Map<string, SeoRow>();
+try {
+  const { results } = await e.DB.prepare('SELECT * FROM seo_pages').all<SeoRow>();
+  rows = new Map(results.map((r) => [r.path, r]));
+} catch (err) {
+  error ||= `seo_pages: ${err instanceof Error ? err.message : String(err)} (migration 0002 applied?)`;
+}
+
+// Bing's last crawl per hub page, from our own request log.
+interface Crawl { path: string; bot: string; last_at: string; last_status: number; hits_30d: number }
+const bing = new Map<string, Crawl>();
+const paths = hubs.map((h) => h.path);
+for (let i = 0; i < paths.length; i += 90) {
+  const chunk = paths.slice(i, i + 90);
+  const { results } = await e.DB.prepare(`SELECT path, bot, last_at, last_status, hits_30d FROM page_crawls WHERE bot = 'Bingbot' AND path IN (${chunk.map(() => '?').join(',')})`)
+    .bind(...chunk).all<Crawl>().catch(() => ({ results: [] as Crawl[] }));
+  for (const c of results) bing.set(c.path, c);
+}
+const bingLogged = bing.size > 0 || Boolean(await e.DB.prepare("SELECT 1 FROM page_crawls WHERE bot = 'Bingbot' LIMIT 1").first().catch(() => null));
+
+type Bucket = 'indexed' | 'crawled' | 'discovered' | 'other' | 'unchecked';
+function bucket(r: SeoRow | undefined): Bucket {
+  const s = r?.google_state ?? '';
+  if (!s) return 'unchecked';
+  if (s === 'Submitted and indexed' || s === 'Indexed, not submitted in sitemap') return 'indexed';
+  if (s.startsWith('Crawled')) return 'crawled';
+  if (s.startsWith('Discovered') || s.startsWith('URL is unknown')) return 'discovered';
+  return 'other';
+}
+// Workus colours: indexed plain, crawled-not-indexed green, anything else red.
+const cls = (b: Bucket) => (b === 'indexed' ? '' : b === 'crawled' ? 'ok' : b === 'unchecked' ? 'muted' : 'bad');
+
+const byKind = new Map<HubKind, Hub[]>();
+for (const h of hubs) byKind.set(h.kind, [...(byKind.get(h.kind) ?? []), h]);
+const groups = SEO_KINDS.map((k) => ({ ...k, list: byKind.get(k.kind) ?? [] })).filter((g) => g.list.length > 0);
+const count = (list: Hub[], b: Bucket) => list.filter((h) => bucket(rows.get(h.path)) === b).length;
+
+const siteUrl = liveSite();
+/** "2026-11-22T06:27:56.123Z" → "2026-11-22 06:27:56". */
+const time = (v: string | null | undefined) => (v ? v.replace('T', ' ').replace(/(\.\d+)?Z$/, '').slice(0, 19) : '–');
+---
+
+<Admin title="SEO">
+  {message && <p class="ok">{message}</p>}
+  {error && <p class="bad">{error}</p>}
+  {!e.GOOGLE_SERVICE_JSON && <p class="warn">Google is off: set the Worker secret <code>GOOGLE_SERVICE_JSON</code> (service account key JSON; add the account as a user of the property <code>{siteUrl}</code> in Search Console).</p>}
+  {!bingLogged && <p class="warn">No Bingbot hits logged yet: the Bing column fills from the 6-hourly traffic rollup (needs <code>CF_ANALYTICS_TOKEN</code>).</p>}
+
+  <form method="post" class="inline" data-ajax data-refresh="#seo-table">
+    <button type="submit">Check Now</button>
+  </form>
+
+  <div class="table-scroll" id="seo-table">
+    <table class="seo">
+      <colgroup><col class="c-title" /><col class="c-status" /><col class="c-time" /><col class="c-time" /><col class="c-inspect" /></colgroup>
+      <thead>
+        <tr><th>Title</th><th>Google Status</th><th>Google Crawl</th><th>Bing Crawl</th><th>Inspect</th></tr>
+      </thead>
+      <tbody>
+        {groups.map((g, gi) => (
+          <>
+            {gi > 0 && <tr class="gap"><td colspan="5">&nbsp;</td></tr>}
+            {g.list.map((h) => {
+              const r = rows.get(h.path);
+              const b = bucket(r);
+              const bv = bing.get(h.path);
+              const url = liveUrl(h.path);
+              return (
+                <tr>
+                  <td class="wrap"><a href={url} target="_page">{h.title}</a></td>
+                  <td class={`wrap ${cls(b)}`}>
+                    {r?.google_state || (r?.google_error ? '' : 'not checked')}
+                    {r?.google_error && <small class="bad" title={r.google_error}>error: {r.google_error.slice(0, 80)}</small>}
+                  </td>
+                  <td>{time(r?.google_crawled_at)}</td>
+                  <td title={bv ? `${bv.hits_30d} hits in 30 days` : ''}>
+                    {bv ? time(bv.last_at) : '–'}
+                    {bv && bv.last_status !== 200 && <small class="bad"> HTTP {bv.last_status}</small>}
+                  </td>
+                  <td>
+                    <a href={r?.google_link || googleInspectLink(siteUrl, url)} target="_console" rel="noopener noreferrer">Google</a> ·
+                    <a href={bingInspectLink(liveBingSite(), url)} target="_bing" rel="noopener noreferrer">Bing</a>
+                  </td>
+                </tr>
+              );
+            })}
+            {g.list.length > 1 && (
+              <>
+                <tr class="total"><td><b>Indexed:</b></td><td>{count(g.list, 'indexed')}</td><td colspan="3"></td></tr>
+                <tr class="total"><td><b>Crawled:</b></td><td>{count(g.list, 'crawled')}</td><td colspan="3"></td></tr>
+                <tr class="total"><td><b>Discovered:</b></td><td>{count(g.list, 'discovered')}</td><td colspan="3"></td></tr>
+                <tr class="total"><td><b>Total:</b></td><td>{g.list.length}</td><td colspan="3"></td></tr>
+              </>
+            )}
+          </>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <style>
+    .seo { table-layout: fixed; width: 100%; min-width: 54rem; }
+    .seo .c-title { width: 32%; }
+    .seo .c-status { width: 24%; }
+    .seo .c-time { width: 14%; }
+    .seo .c-inspect { width: 12%; }
+    .seo .c-ai { width: 4rem; }
+    .seo .c-center { text-align: center; }
+    .seo td small.bad { display: block; }
+    .seo tr.gap td { border: 0; }
+    .seo tr.total td { border-bottom: 0; padding-top: 0.15rem; padding-bottom: 0.15rem; }
+  </style>
+</Admin>

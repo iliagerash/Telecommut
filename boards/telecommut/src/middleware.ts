@@ -1,6 +1,7 @@
 import { defineMiddleware } from "astro:middleware";
 
-import { getSession } from "@/auth";
+import { getSession, sameOrigin } from "@/auth";
+import { ADMIN_HEADERS } from "@/lib/admin/auth";
 import { cacheProfile, mayHaveAds } from "@/lib/cache-profile";
 import { readBool } from "@/lib/env";
 import { getAllowedRolesForPath, hasRoleAccess, resolveUserRoleFromRecord } from "@/auth/authorization";
@@ -29,6 +30,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
       const userRecord = session.user as Record<string, unknown>;
       const role = resolveUserRoleFromRecord(userRecord);
+
+      if (context.url.pathname === "/admin" || context.url.pathname.startsWith("/admin/")) {
+        // Every POST to /admin must come from this site (its Origin, or Sec-Fetch-Site).
+        if (context.request.method !== "GET" && context.request.method !== "HEAD" && !sameOrigin(context.request)) {
+          return new Response("Forbidden: cross-origin request", { status: 403, headers: ADMIN_HEADERS });
+        }
+        context.locals.admin = session.user.email;
+      }
 
       if (!hasRoleAccess(context.url.pathname, role)) {
         logInfo("request.forbidden", {
@@ -61,6 +70,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
         response.headers.set("x-jl-tags", profile.tags.join(","));
       }
       if (context.locals.showAds && mayHaveAds(context.url.pathname)) response.headers.set("x-jl-ads", "1");
+    }
+
+    if (context.url.pathname === "/admin" || context.url.pathname.startsWith("/admin/")) {
+      for (const [name, value] of Object.entries(ADMIN_HEADERS)) response.headers.set(name, value);
     }
 
     response.headers.set("x-request-id", requestId);

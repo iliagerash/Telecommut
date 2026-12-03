@@ -1,0 +1,125 @@
+---
+/**
+ * Traffic → Statistics, all over the last 7 days, from the Worker's request rows (the `telecommut_traffic` dataset):
+ * visitors (distinct IPs on page requests that are not crawlers; data-centre networks counted apart), the ad gate and
+ * cache, then breakdowns in an accordion. There is no browser beacon on this board, so no funnel.
+ */
+import { aeQuery } from '@telecommut/traffic/ae.ts';
+import { adReasons, cacheStats, DATASET, windows } from '@telecommut/traffic/analyzer.ts';
+import { DATACENTER } from '@telecommut/traffic/classify.ts';
+import { COL, sqlString } from '@telecommut/traffic/record.ts';
+import { cfAccess } from '@/lib/admin/analytics';
+import { nf } from '@/lib/admin/data';
+import { readHost } from '@/lib/admin/hosts';
+import { country } from '@/lib/site';
+
+const DAYS = 7;
+const access = cfAccess();
+const host = readHost(Astro.url, country);
+const win = windows(host).last7d;
+type Row = Record<string, string | number>;
+
+let error = '';
+let byDay: { day: string; views: number; visitors: number; bots: number }[] = [];
+let tables: { title: string; note?: string; rows: { label: string; value: number; extra?: string }[] }[] = [];
+let reasons: { ads: string; reason: string; n: number }[] = [];
+let cache: { type: string; cache: string; n: number; avgMs: number }[] = [];
+
+if (access) {
+  try {
+    // Page requests by people-ish clients: the page types of the site, no crawlers.
+    const where = `${COL.board} = ${sqlString(country.board)} AND timestamp > NOW() - INTERVAL '${DAYS}' DAY AND ${COL.crawler} = '' AND ${COL.pageType} IN ('home', 'listing', 'job', 'expired', 'legal', 'help', 'contact')${host ? ` AND ${COL.host} = ${sqlString(host)}` : ''}`;
+    const top = (col: string, extra = '', limit = 25) =>
+      aeQuery<Row>(access, `SELECT ${col} AS label, SUM(_sample_interval) AS value FROM ${DATASET} WHERE ${where}${extra} GROUP BY label ORDER BY value DESC LIMIT ${limit}`);
+    const [daily, landing, referrers, countries, utm, orgs, rs, cs] = await Promise.all([
+      aeQuery<Row>(access, `SELECT toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, ${COL.asOrg} AS org, SUM(_sample_interval) AS views, COUNT(DISTINCT ${COL.ip}) AS visitors FROM ${DATASET} WHERE ${where} GROUP BY day, org ORDER BY day`),
+      top(COL.path, ` AND ${COL.hasReferer} = '1' AND ${COL.refererHost} != ''`),
+      top(COL.refererHost, ` AND ${COL.refererHost} != ''`),
+      top(COL.country, '', 20),
+      top(COL.utmSource, ` AND ${COL.utmSource} != ''`, 20),
+      aeQuery<Row>(access, `SELECT ${COL.asOrg} AS label, ${COL.asn} AS asn, SUM(_sample_interval) AS value FROM ${DATASET} WHERE ${where} GROUP BY label, asn ORDER BY value DESC LIMIT 25`),
+      adReasons(access, country.board, win),
+      cacheStats(access, country.board, win),
+    ]);
+    reasons = rs;
+    cache = cs;
+    const map = new Map<string, { day: string; views: number; visitors: number; bots: number }>();
+    for (const r of daily) {
+      const d = String(r.day).slice(0, 10);
+      const e = map.get(d) ?? { day: d, views: 0, visitors: 0, bots: 0 };
+      if (DATACENTER.test(String(r.org ?? ''))) e.bots += Number(r.views);
+      else {
+        e.views += Number(r.views);
+        e.visitors += Number(r.visitors);
+      }
+      map.set(d, e);
+    }
+    byDay = [...map.values()].sort((a, b) => b.day.localeCompare(a.day));
+    const rows = (list: Row[]) => list.map((r) => ({ label: String(r.label || '(none)'), value: Number(r.value) }));
+    tables = [
+      { title: 'Landing Pages From Other Sites', rows: rows(landing) },
+      { title: 'Referring Sites', rows: rows(referrers) },
+      { title: 'Visitor Countries', rows: rows(countries) },
+      { title: 'utm_source', rows: rows(utm) },
+      { title: 'Networks', note: 'flagged: cloud and hosting networks, left out of visitor counts', rows: orgs.map((r) => ({ label: `${r.label || '(unknown)'}${r.asn ? ` · AS${r.asn}` : ''}`, value: Number(r.value), extra: DATACENTER.test(String(r.label ?? '')) ? 'data center' : '' })) },
+    ];
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+}
+
+const hitRatio = (() => {
+  const pages = cache.filter((c) => ['home', 'listing', 'job', 'expired'].includes(c.type));
+  const total = pages.reduce((a, c) => a + c.n, 0);
+  const hits = pages.filter((c) => c.cache === 'hit' || c.cache === 'stale').reduce((a, c) => a + c.n, 0);
+  return total ? `${Math.round((100 * hits) / total)}%` : '–';
+})();
+---
+
+<section id="statistics">
+  {!access && <p class="muted">Analytics not configured: set CLOUDFLARE_ACCOUNT_ID and the CF_ANALYTICS_TOKEN secret (Account Analytics Read, Zone Analytics Read).</p>}
+  {error && <p class="bad">{error}</p>}
+
+  <h2>Visitors</h2>
+  <p class="muted"><small>Distinct IP addresses on page requests, crawlers left out; visitors per day are approximate (shared addresses count once).</small></p>
+  {byDay.length > 0 ? (
+    <table>
+      <thead><tr><th>Day (UTC)</th><th class="num">Visitors</th><th class="num">Page Views</th><th class="num">Views per Visitor</th><th class="num">Data-Centre Views</th></tr></thead>
+      <tbody>{byDay.map((d) => <tr><td>{d.day}</td><td class="num">{nf.format(d.visitors)}</td><td class="num">{nf.format(d.views)}</td><td class="num">{d.visitors ? (d.views / d.visitors).toFixed(1) : '–'}</td><td class="num muted">{nf.format(d.bots)}</td></tr>)}</tbody>
+    </table>
+  ) : access && !error && <p class="muted">No page views in the last {DAYS} days.</p>}
+
+  <h2>Ad Gate and Cache</h2>
+  <div class="cards">
+    <div class="card"><b>{nf.format(reasons.filter((r) => r.ads === 'ads').reduce((a, r) => a + r.n, 0))}</b><small>page views with ads · {nf.format(reasons.filter((r) => r.ads === 'none').reduce((a, r) => a + r.n, 0))} without</small></div>
+    <div class="card"><b>{hitRatio}</b><small>cache hits on public pages (hit + stale)</small></div>
+  </div>
+  {reasons.length > 0 && (
+    <table>
+      <thead><tr><th>Decision</th><th>Reason</th><th class="num">Page Views</th></tr></thead>
+      <tbody>{reasons.map((r) => <tr><td class={r.ads === 'ads' ? 'ok' : 'muted'}>{r.ads}</td><td>{r.reason}</td><td class="num">{nf.format(r.n)}</td></tr>)}</tbody>
+    </table>
+  )}
+  {cache.length > 0 && (
+    <>
+      <h3>Cache and Worker Time per Page Type</h3>
+      <table>
+        <thead><tr><th>Type</th><th>Cache</th><th class="num">Requests</th><th class="num">Avg ms</th></tr></thead>
+        <tbody>{cache.map((c) => <tr><td>{c.type}</td><td>{c.cache}</td><td class="num">{nf.format(c.n)}</td><td class="num">{c.avgMs.toFixed(0)}</td></tr>)}</tbody>
+      </table>
+    </>
+  )}
+
+  {tables.map((t) => {
+    const max = Math.max(1, ...t.rows.map((r) => r.value));
+    return t.rows.length > 0 && (
+      <details>
+        <summary>{t.title}</summary>
+        {t.note && <p class="muted"><small>{t.note}</small></p>}
+        <table><tbody>{t.rows.map((r) => (
+          <tr><td class="wrap">{r.label} {r.extra && <small class="warn">{r.extra}</small>}</td><td class="num">{nf.format(r.value)}</td><td><span class="bar" style={`width:${Math.round((160 * r.value) / max)}px`}></span></td></tr>
+        ))}</tbody></table>
+      </details>
+    );
+  })}
+</section>

@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { jobs } from "@/db/schema";
+import { markRun } from "@/lib/admin/data";
 import { authorize, json } from "@/lib/internal";
 import { purgeJobPages } from "@/lib/purge";
 import { sanitizeHtml } from "@/lib/sanitize";
@@ -92,5 +93,6 @@ export const POST: APIRoute = async ({ request }) => {
     }
   }
   if (inserted.length) await purgeJobPages(inserted);
+  await markRun("import", { inserted: inserted.length, received: body.jobs.length });
   return json(200, { results });
 };

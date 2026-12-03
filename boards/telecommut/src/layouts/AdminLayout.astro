@@ -11,9 +11,12 @@ interface Props {
 const { title, description = "Admin surface scaffold." } = Astro.props;
 const canonicalHref = toAbsoluteUrl(`${Astro.url.pathname}${Astro.url.search}`);
 const navItems = [
+  { href: "/admin", label: "Overview" },
   { href: "/admin/jobs", label: "Jobs" },
   { href: "/admin/resumes", label: "Resumes" },
   { href: "/admin/users", label: "Employers" },
+  { href: "/admin/traffic", label: "Traffic" },
+  { href: "/admin/seo", label: "SEO" },
 ];
 ---
 

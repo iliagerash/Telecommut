@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { bindings } from "@/lib/env";
+import { markRun } from "@/lib/admin/data";
 import { authorize, json } from "@/lib/internal";
 import { purgeJobPages } from "@/lib/purge";
 
@@ -66,8 +67,11 @@ export const POST: APIRoute = async ({ request }) => {
   if (denied) return denied;
   const body = (await request.json().catch(() => ({}))) as { task?: string; apply?: boolean };
   switch (body.task) {
-    case "expire":
-      return json(200, await expire());
+    case "expire": {
+      const result = await expire();
+      await markRun("expire", { expired: result.expired });
+      return json(200, result);
+    }
     case "dedupe":
       return json(200, await dedupe());
     case "logos":

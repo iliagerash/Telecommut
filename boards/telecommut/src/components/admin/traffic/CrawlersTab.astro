@@ -1,0 +1,111 @@
+---
+/**
+ * Traffic → Crawlers (ADMIN_FIXES_PLAN.md §6.4): job pages crawled by Googlebot
+ * and Bingbot (today so far / yesterday, from the request rows), then requests
+ * per crawler from crawler_daily (24 h by default; 7 / 30 / 90 days).
+ */
+import { jobCrawls, windows } from '@telecommut/traffic/analyzer.ts';
+import { KEY_CRAWLERS } from '@telecommut/traffic/classify.ts';
+import { cfAccess, crawlerStats } from '@/lib/admin/analytics';
+import { nf } from '@/lib/admin/data';
+import { boardDb } from '@/lib/admin/db';
+import { readHost } from '@/lib/admin/hosts';
+import { country } from '@/lib/site';
+
+const params = Astro.url.searchParams;
+const wq = params.get('w') === 'yesterday' ? 'yesterday' : 'today';
+const host = readHost(Astro.url, country);
+const win = windows(host)[wq];
+const days = [1, 7, 30, 90].includes(Number(params.get('days'))) ? Number(params.get('days')) : 1;
+const access = cfAccess();
+const db = boardDb();
+const link = (q: Record<string, string | number>) => `/admin/traffic?${new URLSearchParams({ tab: 'crawlers', w: wq, days: String(days), ...(host ? { host } : {}), ...Object.fromEntries(Object.entries(q).map(([k, v]) => [k, String(v)])) })}`;
+
+// Job pages crawled: status mix and the age of the jobs crawled.
+let error = '';
+let crawls: { bot: string; path: string; status: number; n: number }[] = [];
+if (access) {
+  try {
+    crawls = await jobCrawls(access, country.board, win);
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+}
+// A job URL ends in its id: /job/<slug>-<id>, or /jobs/view/<id>.html (family D).
+const jobId = (path: string) => Number(/(?:-|\/view\/)(\d+)(?:\.html)?$/.exec(path)?.[1] ?? 0);
+const crawlIds = [...new Set(crawls.map((c) => jobId(c.path)).filter(Boolean))];
+const posted = new Map<number, string>();
+for (let i = 0; i < crawlIds.length; i += 90) {
+  const chunk = crawlIds.slice(i, i + 90);
+  const { results } = await db.prepare(`SELECT id, posted_at FROM jobs WHERE id IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).all<{ id: number; posted_at: string }>();
+  for (const r of results) posted.set(r.id, r.posted_at);
+}
+const bucket = (id: number) => {
+  const at = posted.get(id);
+  if (!at) return 'removed';
+  const age = (Date.now() - Date.parse(at)) / 86_400_000;
+  return age <= 10 ? '≤10 d' : age <= 20 ? '11–20 d' : age <= 30 ? '21–30 d' : '>30 d';
+};
+const crawlTable = ['Googlebot', 'Bingbot'].map((bot) => {
+  const mine = crawls.filter((c) => c.bot === bot);
+  const by = (fn: (c: (typeof mine)[number]) => boolean) => mine.filter(fn).reduce((a, c) => a + c.n, 0);
+  const ages: Record<string, number> = {};
+  for (const c of mine.filter((c) => c.status === 200 || c.status === 304)) ages[bucket(jobId(c.path))] = (ages[bucket(jobId(c.path))] ?? 0) + c.n;
+  return { bot, active: by((c) => c.status === 200), notModified: by((c) => c.status === 304), gone: by((c) => c.status === 410), missing: by((c) => c.status === 404), pages: new Set(mine.map((c) => c.path)).size, ages };
+});
+
+// Crawlers (crawler_daily, rolled up every 6 hours).
+const crawlRows = await crawlerStats(db, days, host).catch(() => []);
+const byCrawler = new Map<string, { crawler: string; category: string; total: number; blocked: number }>();
+for (const r of crawlRows) {
+  const c = byCrawler.get(r.crawler) ?? { crawler: r.crawler, category: r.category, total: 0, blocked: 0 };
+  c.total += r.requests;
+  c.blocked += r.blocked ?? 0;
+  byCrawler.set(r.crawler, c);
+}
+const crawlers = [...byCrawler.values()].sort((a, b) => b.total + b.blocked - (a.total + a.blocked));
+const crawlDays = [...new Set(crawlRows.map((r) => r.day))].sort().reverse();
+const keyShown = KEY_CRAWLERS.filter((k) => byCrawler.has(k));
+const keyByDay = (d: string, name: string) => crawlRows.filter((r) => r.day === d && r.crawler === name).reduce((a, r) => a + r.requests, 0);
+---
+
+<section id="crawlers">
+  {!access && <p class="muted">Analytics not configured: set CLOUDFLARE_ACCOUNT_ID and the CF_ANALYTICS_TOKEN secret.</p>}
+  {error && <p class="bad">{error}</p>}
+
+  <div class="tabs">
+    <a href={link({ w: 'today' })} aria-current={wq === 'today' ? 'true' : undefined}>Today So Far</a>
+    <a href={link({ w: 'yesterday' })} aria-current={wq === 'yesterday' ? 'true' : undefined}>Yesterday</a>
+  </div>
+  <h2>Job Pages Crawled ({win.label})</h2>
+  <table>
+    <thead><tr><th>Crawler</th><th class="num">Pages</th><th class="num">200</th><th class="num">304</th><th class="num">410</th><th class="num">404</th><th>Age of Jobs Crawled (200/304)</th></tr></thead>
+    <tbody>{crawlTable.map((c) => (
+      <tr><td>{c.bot}</td><td class="num">{nf.format(c.pages)}</td><td class="num">{nf.format(c.active)}</td><td class="num">{nf.format(c.notModified)}</td><td class="num">{nf.format(c.gone)}</td><td class="num">{nf.format(c.missing)}</td>
+        <td><small>{Object.entries(c.ages).map(([k, v]) => `${k}: ${nf.format(v)}`).join(' · ')}</small></td></tr>
+    ))}</tbody>
+  </table>
+  <p class="muted"><small>Verified crawlers only. 304: the Worker answered If-Modified-Since without a body.</small></p>
+
+  <h2>Crawlers</h2>
+  <div class="tabs">{[1, 7, 30, 90].map((d) => <a href={link({ days: d })} aria-current={d === days ? 'true' : undefined}>{d === 1 ? '24 h' : `${d} Days`}</a>)}</div>
+  {crawlers.length === 0 ? <p class="muted">No crawler data for this period yet (rolled up every 6 hours).</p> : (
+    <>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Crawler</th><th>Verified As</th><th class="num">Served</th><th class="num">Blocked</th></tr></thead>
+          <tbody>{crawlers.map((c) => <tr><td>{KEY_CRAWLERS.includes(c.crawler) ? <strong>{c.crawler}</strong> : c.crawler}</td><td><small class="muted">{c.category}</small></td><td class="num">{nf.format(c.total)}</td><td class="num muted">{c.blocked ? nf.format(c.blocked) : ''}</td></tr>)}</tbody>
+        </table>
+      </div>
+      {keyShown.length > 0 && (
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Day (UTC)</th>{keyShown.map((k) => <th class="num">{k}</th>)}</tr></thead>
+            <tbody>{crawlDays.map((d) => <tr><td>{d}</td>{keyShown.map((k) => <td class="num">{nf.format(keyByDay(d, k))}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      )}
+      <p class="muted"><small>Served: from the Worker's own request rows, cache hits included. Blocked: stopped by the zone's WAF before the Worker (firewall events). Bold: Bing and the AI assistants.</small></p>
+    </>
+  )}
+</section>

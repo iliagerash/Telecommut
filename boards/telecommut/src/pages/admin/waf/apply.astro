@@ -1,0 +1,87 @@
+---
+/**
+ * /admin/waf/apply (A6): the preview of one WAF action (current vs new
+ * expression, or the $cloud_bots items), then the write. GET previews; POST
+ * applies, refused if the rule changed since the preview.
+ *   ?action=…&kind=ip|cidr|asn|ua&value=…            one value
+ *   ?action=cloud-bots&kind=cidr&values=a,b,c&asn=…  a $cloud_bots batch (ADMIN_FIXES_PLAN.md §6.2.1)
+ * With `Accept: application/json` (the Bots tab's modal) it answers JSON; the
+ * HTML page stays as the fallback.
+ */
+import { ACTION_LABEL, act, type ActInput, type ActResult, type EntryKind, type WafAction } from '@telecommut/traffic/waf/service.ts';
+import Admin from '@/layouts/AdminPico.astro';
+import { adminJson, wantsJson } from '@/lib/admin/ajax';
+import { logAction } from '@/lib/admin/data';
+import { wafContext, wafMissing } from '@/lib/admin/waf';
+import { readForm } from '@/lib/admin/db';
+
+const admin = Astro.locals.admin!;
+const ACTIONS = Object.keys(ACTION_LABEL) as WafAction[];
+const isPost = Astro.request.method === 'POST';
+const src = isPost ? await readForm(Astro.request) : Astro.url.searchParams;
+const get = (k: string) => String(src.get(k) ?? '').trim();
+const action = get('action') as WafAction;
+const kind = get('kind') as EntryKind;
+const values = get('values').split(/[\s,]+/).filter(Boolean);
+const input: ActInput = {
+  action, kind, value: get('value') || values[0] || '', values: action === 'cloud-bots' && values.length ? values : undefined, asn: get('asn') || undefined,
+  reason: get('reason').slice(0, 200) || undefined,
+  expiresAt: Number(get('days')) > 0 ? `${new Date(Date.now() + Number(get('days')) * 86_400_000).toISOString().slice(0, 19)}Z` : null,
+  comment: get('comment').slice(0, 100) || undefined, expect: isPost ? get('expect') : undefined,
+  apply: isPost,
+};
+const off = wafMissing();
+let result: ActResult | null = null;
+let error = '';
+if (!ACTIONS.includes(action) || !['ip', 'cidr', 'asn', 'ua'].includes(kind) || !input.value) error = 'Bad request.';
+else if (off) error = `The WAF tools are off: ${off}.`;
+else {
+  try {
+    const ctx = await wafContext(admin);
+    result = await act(ctx, input);
+    if (input.apply) {
+      const target = input.values ? `${input.values.length} values${input.asn ? ` of AS${input.asn}` : ''}` : input.value;
+      await logAction(admin, `waf_${action}`, `${ctx.zone}:${target}`.slice(0, 200), { ok: result.ok, detail: result.detail, values: input.values, expires: input.expiresAt, reason: input.reason });
+    }
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+}
+if (wantsJson(Astro.request)) {
+  return adminJson(
+    error
+      ? { ok: false, message: error }
+      : { ok: Boolean(result?.ok), message: input.apply || !result?.ok ? result?.detail : undefined, preview: result?.preview, label: ACTION_LABEL[action] },
+  );
+}
+---
+
+<Admin title={`${ACTION_LABEL[action] ?? 'WAF'}: ${input.values ? `${input.values.length} Values` : input.value}`}>
+  <p><a href="/admin/traffic">← Traffic</a> · <a href="/admin/traffic?tab=settings">Settings</a></p>
+  {error && <p class="bad">{error}</p>}
+  {result && !result.ok && <p class="bad">{result.detail}</p>}
+  {result?.ok && input.apply && <p class="ok">Done: {result.detail}. It applies to every host of the zone.</p>}
+  {result?.preview?.items && (
+    <table>
+      <thead><tr><th>Value</th><th>State</th></tr></thead>
+      <tbody>{result.preview.items.map((i) => <tr><td><code>{i.value}</code></td><td class={i.state === 'add' ? 'ok' : 'muted'}>{i.state}{i.detail ? `: ${i.detail}` : ''}</td></tr>)}</tbody>
+    </table>
+  )}
+  {result?.ok && !input.apply && result.preview && (
+    <>
+      <p>Destination: <strong>{result.preview.ruleName}</strong> · {result.preview.summary}{result.preview.length ? ` · ${result.preview.length} characters` : ''}{result.preview.listCount ? ` · ${result.preview.listCount} of ${result.preview.listLimit} items after` : ''}</p>
+      {result.preview.before && <><p><small>Current</small></p><pre class="expr">{result.preview.before}</pre></>}
+      <p><small>New</small></p><pre class="expr">{result.preview.after}</pre>
+      <form method="post">
+        <input type="hidden" name="action" value={action} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="value" value={input.value} />
+        <input type="hidden" name="values" value={input.values?.join(',') ?? ''} /><input type="hidden" name="asn" value={input.asn ?? ''} />
+        <input type="hidden" name="comment" value={input.comment ?? ''} /><input type="hidden" name="expect" value={result.preview.expect} />
+        <div class="grid">
+          <label>Reason (for the log)<input name="reason" maxlength="200" /></label>
+          <label>Expires After (days, empty = never)<input name="days" type="number" min="0" /></label>
+        </div>
+        <button type="submit" data-confirm={`${ACTION_LABEL[action]}: ${input.values ? `${input.values.length} values` : input.value} for the whole zone?`}>Apply</button>
+      </form>
+    </>
+  )}
+</Admin>

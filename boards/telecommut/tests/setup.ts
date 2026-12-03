@@ -19,8 +19,12 @@ beforeAll(async () => {
   const db = await mf.getD1Database("DB");
   const dir = fileURLToPath(new URL("../../../packages/db/migrations/", import.meta.url));
   for (const file of readdirSync(dir).filter((name) => name.endsWith(".sql")).sort()) {
-    const statements = readFileSync(dir + file, "utf8")
-      .split("--> statement-breakpoint")
+    const text = readFileSync(dir + file, "utf8");
+    // Drizzle's files mark statements; the hand-written ones (traffic, admin) end each statement with ";" at a line end.
+    const statements = (text.includes("--> statement-breakpoint")
+      ? text.split("--> statement-breakpoint")
+      : text.replace(/--.*$/gm, "").split(/;\s*\n/)
+    )
       .map((statement) => statement.trim())
       .filter(Boolean);
     for (const statement of statements) await db.prepare(statement).run();

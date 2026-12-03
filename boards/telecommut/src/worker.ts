@@ -21,6 +21,8 @@ import { fetchChromeStable, runRollups } from "@telecommut/traffic/rollup.ts";
 import { readVisit, visitCookie } from "@telecommut/traffic/visit.ts";
 
 import { sessionCookieName } from "@/auth";
+import { expireWafEntries } from "@/lib/admin/waf";
+import { refreshSeo } from "@/lib/seo/refresh";
 import { cacheMeta, lookup, normalizedUrl, refreshInBackground, store, toClient, type CacheState } from "@/lib/edge/cache";
 import { boardRules, gateConfig } from "@/lib/edge/traffic";
 import { BOARD, DOMAIN } from "@/lib/site";
@@ -49,6 +51,7 @@ function pageType(path: string, status: number): string {
   const fixed: Record<string, string> = { "/sitemap.xml": "sitemap", "/robots.txt": "robots", "/ads.txt": "ads-txt", "/contact": "contact", "/help": "help" };
   if (fixed[path]) return fixed[path];
   const [first, second] = path.split("/").filter(Boolean);
+  if (first === "api" && second === "autocomplete") return "suggest";
   if (first === "admin" || first === "auth" || first === "internal" || first === "api") return first;
   if (first === "app") return "account";
   if (first === "resumes") return "resumes";
@@ -191,8 +194,12 @@ async function scheduled(env: Bindings): Promise<Record<string, unknown>> {
   if (env.CLOUDFLARE_ACCOUNT_ID && env.CF_ANALYTICS_TOKEN) {
     out.rollups = await runRollups(env.DB, { accountId: env.CLOUDFLARE_ACCOUNT_ID, token: env.CF_ANALYTICS_TOKEN }, BOARD, DOMAIN, { pageCrawls: true });
   } else out.rollups = "skipped: CLOUDFLARE_ACCOUNT_ID or CF_ANALYTICS_TOKEN missing";
+  out.waf = await expireWafEntries().catch((err) => ({ error: String(err) }));
   return out;
 }
+
+/** The nightly trigger in wrangler.jsonc: the SEO check only. */
+const SEO_CRON = "29 2 * * *";
 
 /** www.<domain> → the apex, before anything else. */
 function fetchWithHost(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> {
@@ -203,9 +210,10 @@ function fetchWithHost(request: Request, env: Env, ctx: ExecutionContext): Respo
 
 export default {
   fetch: (request, env, ctx) => fetchWithHost(request, env, ctx),
-  async scheduled(_controller, env, ctx) {
+  async scheduled(controller, env, ctx) {
+    const job = controller.cron === SEO_CRON ? refreshSeo().then((seo) => ({ seo })) : scheduled(env as unknown as Bindings);
     ctx.waitUntil(
-      scheduled(env as unknown as Bindings).then(
+      job.then(
         (r) => console.log(JSON.stringify({ scheduled: r })),
         (err) => console.error("scheduled run failed", err),
       ),
