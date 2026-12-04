@@ -1,98 +1,186 @@
 ---
-import { and, desc, eq, gt } from "drizzle-orm";
-
-import { getRequestDb } from "@/db/request";
-import { authUsers, jobs } from "@/db/schema";
-import { buildPaginationState } from "@/lib/pagination";
-import AdminLayout from "@/layouts/AdminLayout.astro";
-import { resolveEmployerImage } from "@/lib/image-fallback";
+/**
+ * /admin/users, laid out like the other boards: search (email, name, company) and type, then # · Joined · Email · Type · Name / Company ·
+ * Jobs · Resumes · Last sign-in · Banned · Actions: Ban / Unban, the role switch (disabled while the account has content of its current
+ * role), Delete (PII). ?email= shows one account (details, resumes, jobs). POSTs answer JSON for scripts/admin.ts.
+ */
+import Pager from "@/components/admin/Pager.astro";
+import Admin from "@/layouts/AdminPage.astro";
+import { banUser, changeRole, deleteAccount, unbanUser } from "@/lib/accounts";
+import { adminJson, wantsJson } from "@/lib/admin/ajax";
+import { logAction } from "@/lib/admin/data";
+import { boardDb, readForm } from "@/lib/admin/db";
+import { findUser, listUsers, type UserType } from "@/lib/admin/users";
+import { purgeJobPages } from "@/lib/purge";
 
 export const prerender = false;
 
-const pagination = buildPaginationState(Astro.url.searchParams.get("page"), 25);
-const db = getRequestDb(Astro.locals);
+const PER_PAGE = 50;
+const admin = Astro.locals.admin!;
+const params = Astro.url.searchParams;
+const TYPES: [UserType, string][] = [["all", "All Types"], ["seekers", "Job Seekers"], ["employers", "Employers"], ["banned", "Banned"]];
+const typeParam = params.get("type") as UserType | null;
+const type: UserType = TYPES.some(([t]) => t === typeParam) ? typeParam! : "all";
+const q = (params.get("q") ?? "").trim().toLowerCase().slice(0, 100);
+const email = (params.get("email") ?? "").trim().toLowerCase();
+const page = Math.max(1, Number(params.get("page")) || 1);
 
-const rowsRaw = await db
-  .select()
-  .from(authUsers)
-  .where(and(gt(authUsers.id, 2), eq(authUsers.role, "employer")))
-  .orderBy(desc(authUsers.updatedAt))
-  .limit(pagination.pageSize + 1)
-  .offset(pagination.offset);
+// --- actions ----------------------------------------------------------------------------------
+let message = "";
+let error = "";
+if (Astro.request.method === "POST") {
+  const form = await readForm(Astro.request);
+  const action = String(form.get("action") ?? "");
+  const id = Number(form.get("id"));
+  const done = (r: { ok: boolean; detail: string }, label: string) => {
+    if (r.ok) message = `${label}: ${r.detail}.`;
+    else error = `${label}: ${r.detail}`;
+  };
+  if (!Number.isSafeInteger(id) || id <= 0) error = "Bad request.";
+  else if (action === "ban") {
+    const r = await banUser(id);
+    await logAction(admin, "user_ban", `user:${id}`, r);
+    if (r.ok) await purgeJobPages();
+    done(r, `User ${id}`);
+  } else if (action === "unban") {
+    const r = await unbanUser(id);
+    await logAction(admin, "user_unban", `user:${id}`, r);
+    done(r, `User ${id}`);
+  } else if (action === "to-employer" || action === "to-candidate") {
+    const r = await changeRole(id, action === "to-employer" ? "employer" : "candidate");
+    await logAction(admin, `user_${action.replace("-", "_")}`, `user:${id}`, r);
+    done(r, `User ${id}`);
+  } else if (action === "delete") {
+    const user = await boardDb().prepare("SELECT id, email, role FROM auth_users WHERE id = ?").bind(id).first<{ id: number; email: string; role: string }>();
+    const confirm = String(form.get("confirm") ?? "").trim().toLowerCase();
+    if (!user) error = "No such user.";
+    else if (user.role === "admin") error = "An admin account cannot be deleted here.";
+    else if (confirm !== user.email.toLowerCase()) error = "Type the email address exactly to confirm.";
+    else {
+      const gone = await deleteAccount(user.id);
+      await purgeJobPages();
+      await logAction(admin, "delete_user", user.email, { id: user.id, ...gone });
+      message = `Deleted ${user.email}, ${gone.resumes} resumes and ${gone.jobs} jobs.`;
+    }
+  } else error = "Bad request.";
+  if (wantsJson(Astro.request)) return adminJson({ ok: !error, message: error || message, ...(action === "delete" && !error && email ? { redirect: "/admin/users" } : {}) });
+}
 
-const hasNext = rowsRaw.length > pagination.pageSize;
-const rows = rowsRaw.slice(0, pagination.pageSize);
-const jobCounts = new Map<number, number>();
-await Promise.all(
-  rows.map(async (row) => {
-    const countRows = await db.select().from(jobs).where(eq(jobs.userId, row.id));
-    jobCounts.set(row.id, countRows.length);
-  }),
-);
-const prevHref = pagination.page > 1 ? `/admin/users?page=${pagination.page - 1}` : undefined;
-const nextHref = hasNext ? `/admin/users?page=${pagination.page + 1}` : undefined;
-const successText = (Astro.url.searchParams.get("success") ?? "").trim();
-const errorText = (Astro.url.searchParams.get("error") ?? "").trim();
+// --- data --------------------------------------------------------------------------------------
+const detail = email ? await findUser(email) : null;
+const { rows, total } = email ? { rows: [], total: 0 } : await listUsers(q, type, PER_PAGE, (page - 1) * PER_PAGE);
+const day = (v: unknown) => (typeof v === "number" ? new Date(v * 1000).toISOString().slice(0, 10) : "—");
+const stamp = (v: unknown) => (typeof v === "number" ? new Date(v * 1000).toISOString().replace("T", " ").slice(0, 19) : "—");
 ---
 
-<AdminLayout title="Employers" description="Admin employers table.">
-  <section class="mb-5">
-    <h2 class="mt-2 text-3xl font-semibold tracking-tight">Employers</h2>
-  </section>
+<Admin title="Users">
+  {message && <p class="ok">{message}</p>}
+  {error && <p class="bad">{error}</p>}
 
-  {successText ? <p class="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{successText}</p> : null}
-  {errorText ? <p class="mb-4 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">{errorText}</p> : null}
+  <form method="get" class="inline" style="margin-bottom: 1rem">
+    <input type="search" name="q" value={q} placeholder="Search email / name / company" />
+    <select name="type">
+      {TYPES.map(([t, label]) => <option value={t} selected={t === type}>{label}</option>)}
+    </select>
+    <button type="submit">Filter</button>
+    <a class="secondary" href="/admin/users" style="margin-left: 0.25rem">Clear</a>
+  </form>
 
-  <section class="glass-panel rounded-2xl border p-4 shadow-sm md:p-5">
-    <div class="overflow-x-auto rounded-xl border bg-card">
-      <table class="min-w-full text-sm">
-        <thead class="bg-muted/40">
-          <tr>
-            <th class="px-4 py-3 text-left font-medium">#</th>
-            <th class="px-4 py-3 text-left font-medium">Date</th>
-            <th class="px-4 py-3 text-left font-medium">Email</th>
-            <th class="px-4 py-3 text-left font-medium">Company</th>
-            <th class="px-4 py-3 text-left font-medium">Jobs</th>
-            <th class="px-4 py-3 text-left font-medium">Ban</th>
-          </tr>
-        </thead>
+  {!email && (
+    <>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>#</th><th>Joined</th><th>Email</th><th>Type</th><th>Name / Company</th><th class="num">Jobs</th><th class="num">CVs</th><th>Last Sign-in</th><th>Actions</th></tr></thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colspan="9" class="muted">No users found.</td></tr>}
+            {rows.map((u) => {
+              const isEmployer = u.role === "employer";
+              const blocked = isEmployer ? u.jobs > 0 : u.resumes > 0;
+              return (
+                <tr class={u.banned_at ? "banned" : ""}>
+                  <td>{u.id}</td>
+                  <td>{day(u.created_at)}</td>
+                  <td><a href={`/admin/users?email=${encodeURIComponent(u.email)}`}>{u.email}</a>{u.google_sub ? <small class="muted"> · Google</small> : ""}</td>
+                  <td><span class="badge">{u.role === "admin" ? "admin" : isEmployer ? "employer" : "seeker"}</span></td>
+                  <td class="wrap">{isEmployer ? u.company_name : (u.name ?? "")}</td>
+                  <td class="num">{u.jobs || ""}</td>
+                  <td class="num">{u.resumes || ""}</td>
+                  <td>{day(u.last_login_at)}{u.banned_at ? <small class="bad"> · banned {day(u.banned_at)}</small> : ""}</td>
+                  <td>
+                    {u.role !== "admin" && (
+                      <div class="row-actions">
+                        {u.banned_at ? (
+                          <form method="post" class="inline" data-ajax><input type="hidden" name="action" value="unban" /><input type="hidden" name="id" value={String(u.id)} /><button type="submit" class="ok-btn">Unban</button></form>
+                        ) : (
+                          <form method="post" class="inline" data-ajax data-confirm={`Ban ${u.email}? Sign-in stops, their resumes are hidden from employers and their jobs go back to the approval queue.`}>
+                            <input type="hidden" name="action" value="ban" /><input type="hidden" name="id" value={String(u.id)} /><button type="submit" class="warn-btn">Ban</button>
+                          </form>
+                        )}
+                        <form method="post" class="inline" data-ajax data-confirm={isEmployer ? `Make ${u.email} a job seeker?` : `Make ${u.email} an employer?`}>
+                          <input type="hidden" name="action" value={isEmployer ? "to-candidate" : "to-employer"} /><input type="hidden" name="id" value={String(u.id)} />
+                          <button type="submit" class="secondary" disabled={blocked} title={blocked ? (isEmployer ? "The employer has jobs" : "The user has resumes") : ""}>{isEmployer ? "→ Job seeker" : "→ Employer"}</button>
+                        </form>
+                        <form method="post" class="inline" data-ajax data-confirm={`PERMANENTLY delete ${u.email} and all their data (resumes, jobs, photos)? This can't be undone. Type the email address to confirm.`} data-confirm-input="confirm" data-confirm-placeholder={u.email}>
+                          <input type="hidden" name="action" value="delete" /><input type="hidden" name="id" value={String(u.id)} />
+                          <button type="submit" class="danger-btn" title="Delete the account and all its data">Delete</button>
+                        </form>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Pager page={page} perPage={PER_PAGE} total={total} />
+    </>
+  )}
+
+  {email && !detail && <p class="muted">No user with that email. <a href="/admin/users">← All users</a></p>}
+  {detail && (
+    <>
+      <p><a href="/admin/users">← All users</a></p>
+      <h2>Account</h2>
+      <table>
         <tbody>
-          {
-            rows.map((row) => (
-              <tr class="border-t hover:bg-muted/30">
-                <td class="px-4 py-3 align-top">{row.id}</td>
-                <td class="px-4 py-3 align-top whitespace-nowrap">{String(row.updatedAt ?? "-")}</td>
-                <td class="px-4 py-3 align-top">{row.email ?? "-"}</td>
-                <td class="px-4 py-3 align-top">
-                  <div class="flex items-center gap-2">
-                    <img src={resolveEmployerImage(row.image)} alt="" class="size-8 rounded-full border object-cover" />
-                    <span>{row.companyName ?? "-"}</span>
-                  </div>
-                </td>
-                <td class="px-4 py-3 align-top">{jobCounts.get(row.id) ?? 0}</td>
-                <td class="px-4 py-3 align-top">
-                  <form action="/api/admin/users/ban" method="POST">
-                    <input type="hidden" name="user_id" value={row.id} />
-                    <input type="hidden" name="return_to" value={Astro.url.pathname + Astro.url.search} />
-                    <button
-                      type="submit"
-                      class="text-red-700 underline"
-                      onclick="return window.confirm('Ban user and remove related data?');"
-                    >
-                      X
-                    </button>
-                  </form>
-                </td>
-              </tr>
-            ))
-          }
+          {Object.entries(detail.user).map(([k, v]) => (
+            <tr><th>{k}</th><td>{/(_at|^created)/.test(k) && typeof v === "number" ? stamp(v) : String(v ?? "")}</td></tr>
+          ))}
+          <tr><th>active sessions</th><td>{detail.sessions}</td></tr>
         </tbody>
       </table>
-    </div>
+      <h2>Resumes ({detail.resumes.length})</h2>
+      {detail.resumes.length > 0 && (
+        <table>
+          <tbody>
+            {detail.resumes.map((r) => <tr><td><a href={`/admin/resumes/${r.id}`}>{String(r.position)}</a></td><td>{r.status === 1 ? "visible" : "hidden"}</td><td>{day(r.updated_at)}</td></tr>)}
+          </tbody>
+        </table>
+      )}
+      <h2>Jobs ({detail.jobs.length})</h2>
+      {detail.jobs.length > 0 && (
+        <table>
+          <tbody>
+            {detail.jobs.map((j) => <tr><td><a href={`/admin/jobs/${j.id}`}>{String(j.position)}</a></td><td>{j.status === 1 ? "live" : "waiting"}</td><td>{day(j.published)}</td><td>{day(j.expires)}</td></tr>)}
+          </tbody>
+        </table>
+      )}
+      {detail.user.role !== "admin" && (
+        <>
+          <h2>Delete Account</h2>
+          <p class="muted">Removes the account, its resumes, jobs, photos and sessions, exactly like the person's own "delete my account". Cannot be undone.</p>
+          <form method="post" class="inline" data-ajax data-confirm={`PERMANENTLY delete ${email}? Type the email address to confirm.`} data-confirm-input="confirm" data-confirm-placeholder={email}>
+            <input type="hidden" name="action" value="delete" /><input type="hidden" name="id" value={String(detail.user.id)} />
+            <button type="submit" class="danger-btn">Delete (PII)</button>
+          </form>
+        </>
+      )}
+    </>
+  )}
 
-    <nav class="mt-4 flex items-center gap-3 text-sm">
-      {prevHref ? <a class="rounded-full border px-4 py-2 font-semibold hover:bg-secondary" href={prevHref}>Previous</a> : <span class="rounded-full border px-4 py-2 text-muted-foreground">Previous</span>}
-      {nextHref ? <a class="rounded-full border px-4 py-2 font-semibold hover:bg-secondary" href={nextHref}>Next</a> : <span class="rounded-full border px-4 py-2 text-muted-foreground">Next</span>}
-    </nav>
-  </section>
-</AdminLayout>
+  <style>
+    .row-actions { display: flex; gap: 0.35rem; flex-wrap: nowrap; }
+    tr.banned td { background: rgba(255, 193, 7, 0.12); }
+  </style>
+</Admin>

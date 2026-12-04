@@ -1,6 +1,7 @@
 ---
 import { and, desc, eq } from "drizzle-orm";
 
+import { adsFor } from "@/lib/ads";
 import AdMiddle from "@/components/ads/AdMiddle.astro";
 import AdTop from "@/components/ads/AdTop.astro";
 import { getSession } from "@/auth";
@@ -223,6 +224,8 @@ const displayCompanyImage = detail
   : resolveEmployerImage("");
 
 const state: JobState = detail ? (canViewDetail ? "active" : "expired") : "removed";
+// Ads only on a live job page that anyone can read: not on a removed, missing or pending job.
+adsFor(Astro, Boolean(detail && canViewDetail && isPubliclyActive));
 if (isMissingNotFound) {
   Astro.response.status = 404;
   Astro.response.headers.set("cache-control", "public, max-age=60");

@@ -1,0 +1,29 @@
+---
+/**
+ * An admin page whose markup is the shared plain-HTML kind (Overview, Traffic, SEO, the WAF pages): the same shell as the Jobs,
+ * Resumes and Employers pages (AdminLayout), with the content styled by styles/admin-ui.css and wired by scripts/admin.ts
+ * (Ajax actions, the confirm dialog, toasts).
+ */
+import "@/styles/admin-ui.css";
+import AdminLayout from "@/layouts/AdminLayout.astro";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<AdminLayout title={title} description={description}>
+  <section class="mb-5">
+    <h2 class="mt-2 text-3xl font-semibold tracking-tight">{title}</h2>
+  </section>
+  <div class="admin-ui">
+    <slot />
+  </div>
+</AdminLayout>
+
+<script>
+  import "@/scripts/admin.ts";
+</script>

@@ -9,6 +9,7 @@ describe("admin page scaffolds", () => {
       "src/pages/admin/jobs.astro",
       "src/pages/admin/resumes.astro",
       "src/pages/admin/users.astro",
+      "src/pages/admin/ai.astro",
     ];
 
     for (const file of expectedFiles) {

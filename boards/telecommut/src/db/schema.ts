@@ -25,6 +25,8 @@ export const authUsers = sqliteTable(
     subscribe: integer("subscribe").notNull().default(0),
     subscribePartners: integer("subscribe_partners").notNull().default(0),
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
+    /** Set by an admin: sign-in is refused and the resumes are hidden (0004_banned.sql). */
+    bannedAt: integer("banned_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },

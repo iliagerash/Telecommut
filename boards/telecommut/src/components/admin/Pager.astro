@@ -1,0 +1,28 @@
+---
+/** Previous / next links for an admin list: keeps the other query parameters, changes `page`. */
+interface Props {
+  page: number;
+  perPage: number;
+  total: number;
+}
+const { page, perPage, total } = Astro.props;
+const pages = Math.max(1, Math.ceil(total / perPage));
+const link = (p: number) => {
+  const u = new URL(Astro.url);
+  if (p <= 1) u.searchParams.delete('page');
+  else u.searchParams.set('page', String(p));
+  return `${u.pathname}${u.search}`;
+};
+---
+
+{pages > 1 && (
+  <nav class="pager" aria-label="Pages">
+    {page > 1 ? <a href={link(page - 1)}>← Previous</a> : <span class="muted">← Previous</span>}
+    <span class="muted">Page {page} of {pages} · {total} in all</span>
+    {page < pages ? <a href={link(page + 1)}>Next →</a> : <span class="muted">Next →</span>}
+  </nav>
+)}
+
+<style>
+  .pager { display: flex; gap: 1.25rem; align-items: center; margin: 0.75rem 0 1.5rem; font-size: 0.9rem; }
+</style>

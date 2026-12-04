@@ -1,5 +1,5 @@
 ---
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { getSession } from "@/auth";
 import Badge from "@/components/ui/Badge.astro";
@@ -36,7 +36,8 @@ const categoryId = Number.isFinite(parsedCategoryId) && parsedCategoryId > 0 ? p
 const parsedCountryId = Number.parseInt(countryParam, 10);
 const countryId = Number.isFinite(parsedCountryId) && parsedCountryId > 0 ? parsedCountryId : null;
 
-const whereClauses = [eq(resumes.status, 1)];
+// A banned candidate's resume is not shown to employers.
+const whereClauses = [eq(resumes.status, 1), isNull(authUsers.bannedAt)];
 if (position) {
   whereClauses.push(sql`lower(${resumes.position}) like ${`%${position.toLowerCase()}%`}`);
 }
@@ -85,7 +86,6 @@ if (pagination.page > 1 && items.length === 0) {
 
 const prevPage = pagination.page > 1 ? pagination.page - 1 : null;
 const nextPage = hasNext ? pagination.page + 1 : null;
-const noAds = items.length === 0;
 
 function buildPageHref(page: number): string {
   const url = new URL("/resumes/search", Astro.url);
@@ -156,7 +156,6 @@ function relativeDate(dateValue: Date | string | null): string {
   robots="noindex,nofollow"
   prevPath={prevPage ? buildPageHref(prevPage) : undefined}
   nextPath={nextPage ? buildPageHref(nextPage) : undefined}
-  noAds={noAds}
   jsonLd={{
     "@context": "https://schema.org",
     "@graph": [

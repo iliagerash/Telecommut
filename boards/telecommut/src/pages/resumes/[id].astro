@@ -1,5 +1,5 @@
 ---
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { getSession } from "@/auth";
 import Badge from "@/components/ui/Badge.astro";
@@ -31,7 +31,7 @@ const rows = invalidId
       .leftJoin(categories, eq(resumes.categoryId, categories.id))
       .leftJoin(countries, eq(resumes.countryId, countries.id))
       .leftJoin(contracts, eq(resumes.contractCode, contracts.code))
-      .where(eq(resumes.id, parsedId))
+      .where(and(eq(resumes.id, parsedId), isNull(authUsers.bannedAt)))
       .limit(1);
 
 const notFound = rows.length === 0;
@@ -95,7 +95,7 @@ const countryName = country?.name ?? "Unspecified";
   description={notFound ? "Resume not found." : `${resume?.position ?? "Resume"} resume in ${categoryTitle}.`}
   canonicalPath={Astro.url.pathname}
   robots="noindex,nofollow"
-  noAds
+ 
   jsonLd={{
     "@context": "https://schema.org",
     "@type": "ProfilePage",

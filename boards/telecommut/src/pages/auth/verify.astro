@@ -20,6 +20,7 @@ if (Astro.request.method === "POST") {
   const login = token ? await consumeLoginToken(token) : null;
   if (login) {
     const user = await findOrCreateUser({ email: login.email });
+    if (user.bannedAt) return Astro.redirect("/auth/login?error=banned", 303);
     await startSession(Astro.cookies, user.id);
     return Astro.redirect(user.onboardedAt ? login.next : `/auth/welcome?next=${encodeURIComponent(login.next)}`, 303);
   }

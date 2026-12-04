@@ -43,7 +43,7 @@ const successText = (Astro.url.searchParams.get("success") ?? "").trim();
 const profileImage = String(profileUser?.image ?? session.user.image ?? "").trim();
 ---
 
-<PublicLayout title="Create Resume" description="Create your resume profile." robots="noindex,nofollow" noAds={true}>
+<PublicLayout title="Create Resume" description="Create your resume profile." robots="noindex,nofollow">
   <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
     <h1 class="text-3xl font-semibold tracking-tight">Create Resume</h1>
     <ResumeEditorForm

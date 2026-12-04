@@ -26,9 +26,3 @@ export function cacheProfile(pathname: string): CacheProfile | null {
   }
   return null;
 }
-
-/** Pages that may carry AdSense slots, so the Worker's ad gate runs for them. */
-export function mayHaveAds(pathname: string): boolean {
-  const path = pathname.replace(/\/+$/, "") || "/";
-  return path === "/" || path === "/jobs" || /^\/(jobs|categories)\/[^/]+$/.test(path);
-}

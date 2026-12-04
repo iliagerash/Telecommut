@@ -2,7 +2,7 @@ import { defineMiddleware } from "astro:middleware";
 
 import { getSession, sameOrigin } from "@/auth";
 import { ADMIN_HEADERS } from "@/lib/admin/auth";
-import { cacheProfile, mayHaveAds } from "@/lib/cache-profile";
+import { cacheProfile } from "@/lib/cache-profile";
 import { readBool } from "@/lib/env";
 import { getAllowedRolesForPath, hasRoleAccess, resolveUserRoleFromRecord } from "@/auth/authorization";
 import { logError, logInfo } from "@/services/observability/logger";
@@ -62,14 +62,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
     });
 
     // The Worker entry reads these internal headers (and removes them): the page cache contract
-    // and the "this page has ad slots" marker for the ad gate.
+    // (a page that carries ad slots marks itself with `x-jl-ads`, lib/ads.ts).
     if (context.request.method === "GET" && !response.headers.has("set-cookie")) {
       const profile = cacheProfile(context.url.pathname);
       if (profile && [200, 404, 410].includes(response.status)) {
         response.headers.set("x-jl-cache", `${profile.maxAge},${profile.swr}`);
         response.headers.set("x-jl-tags", profile.tags.join(","));
       }
-      if (context.locals.showAds && mayHaveAds(context.url.pathname)) response.headers.set("x-jl-ads", "1");
     }
 
     if (context.url.pathname === "/admin" || context.url.pathname.startsWith("/admin/")) {

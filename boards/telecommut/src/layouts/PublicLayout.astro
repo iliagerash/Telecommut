@@ -19,7 +19,6 @@ interface Props {
   nextPath?: string;
   socialImagePath?: string;
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
-  noAds?: boolean;
 }
 
 const {
@@ -32,7 +31,6 @@ const {
   nextPath,
   socialImagePath = "/brand.jpg",
   jsonLd,
-  noAds = false,
 } = Astro.props;
 
 const canonicalHref = toAbsoluteUrl(canonicalPath);
@@ -40,7 +38,8 @@ const prevHref = prevPath ? toAbsoluteUrl(prevPath) : null;
 const nextHref = nextPath ? toAbsoluteUrl(nextPath) : null;
 const jsonLdString = serializeJsonLd(jsonLd);
 const socialImageHref = toAbsoluteUrl(socialImagePath);
-const showAds = Astro.locals.showAds;
+// Ads only where the page opted in (lib/ads.ts).
+const showAds = Astro.locals.adsOn === true;
 let initialUserType: HeaderUserType = "guest";
 let initialUserImage = "";
 if (!Astro.isPrerendered) {
@@ -79,7 +78,7 @@ if (!Astro.isPrerendered) {
     {prevHref ? <link rel="prev" href={prevHref} /> : null}
     {nextHref ? <link rel="next" href={nextHref} /> : null}
     {jsonLdString ? <script is:inline type="application/ld+json" set:html={jsonLdString} /> : null}
-    {showAds && !noAds ? <AdHeader /> : null}
+    {showAds ? <AdHeader /> : null}
     <title>{title} | Telecommut</title>
   </head>
   <body>
@@ -104,7 +103,7 @@ if (!Astro.isPrerendered) {
         <section id="main-content">
           <slot />
         </section>
-        {showAds && !noAds ? <AdBottom /> : null}
+        {showAds ? <AdBottom /> : null}
       </main>
 
       <footer class="border-t bg-card/70">

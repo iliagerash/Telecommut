@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDb } from "../src/db";
 import { categories, jobs } from "../src/db/schema";
-import { cacheProfile, mayHaveAds } from "../src/lib/cache-profile";
+import { adsFor } from "../src/lib/ads";
+import { cacheProfile } from "../src/lib/cache-profile";
 
 describe("cache profile", () => {
   it("caches public pages with purge tags and leaves private ones out", () => {
@@ -16,10 +17,26 @@ describe("cache profile", () => {
     }
   });
 
-  it("knows which pages may carry ad slots", () => {
-    expect(mayHaveAds("/jobs/5")).toBe(true);
-    expect(mayHaveAds("/")).toBe(true);
-    expect(mayHaveAds("/help")).toBe(false);
+  it("shows ad slots only on pages that opt in, and marks them for the ad gate", () => {
+    vi.stubEnv("SHOW_ADS", "true");
+    const page = () => ({ response: { headers: new Headers() }, locals: {} as App.Locals });
+
+    const list = page();
+    expect(adsFor(list, true)).toBe(true);
+    expect(list.locals.adsOn).toBe(true);
+    expect(list.response.headers.get("x-jl-ads")).toBe("1");
+
+    // an empty list, an error, the sign-in page...: no ads and no mark
+    const empty = page();
+    expect(adsFor(empty, false)).toBe(false);
+    expect(empty.locals.adsOn).toBe(false);
+    expect(empty.response.headers.has("x-jl-ads")).toBe(false);
+
+    // the site-wide switch wins
+    vi.stubEnv("SHOW_ADS", "false");
+    const off = page();
+    expect(adsFor(off, true)).toBe(false);
+    expect(off.response.headers.has("x-jl-ads")).toBe(false);
   });
 });
 

@@ -22,7 +22,7 @@ const jsonLd = {
 };
 ---
 
-<PublicLayout title={title} description={description} canonicalPath={path} robots="noindex,nofollow" noAds jsonLd={jsonLd}>
+<PublicLayout title={title} description={description} canonicalPath={path} robots="noindex,nofollow" jsonLd={jsonLd}>
   <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
     <h1 class="mt-3 text-4xl font-semibold tracking-tight">{title}</h1>
     <p class="mt-2 text-sm text-muted-foreground">Last updated: {LEGAL_UPDATED}.{intro ? ` ${intro}` : ""}</p>

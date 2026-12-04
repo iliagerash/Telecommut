@@ -39,3 +39,23 @@ export async function lastRun(task: "import" | "expire"): Promise<{ at: string; 
   const row = await boardDb().prepare("SELECT value, updated_at FROM traffic_state WHERE key = ?").bind(`run:${task}`).first<{ value: string; updated_at: string }>().catch(() => null);
   return row ? { at: row.updated_at, detail: row.value } : null;
 }
+
+// --- AI -----------------------------------------------------------------------------------
+
+/** Workers AI list prices for the CV model, USD per million tokens (estimate). */
+const PRICE_IN = 0.351;
+const PRICE_OUT = 0.555;
+export const aiCost = (input: number, output: number) => (input * PRICE_IN + output * PRICE_OUT) / 1e6;
+
+export async function aiByDay(days = 30) {
+  const since = iso(new Date(Date.now() - days * 86_400_000));
+  const { results } = await boardDb()
+    .prepare(
+      `SELECT substr(created_at, 1, 10) AS day, status, COUNT(*) AS calls,
+              COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, CAST(AVG(latency_ms) AS INTEGER) AS ms
+         FROM ai_calls WHERE created_at > ? GROUP BY day, status ORDER BY day DESC, status`,
+    )
+    .bind(since)
+    .all<{ day: string; status: string; calls: number; input: number; output: number; ms: number | null }>();
+  return results;
+}

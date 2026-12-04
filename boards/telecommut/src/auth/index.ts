@@ -111,7 +111,7 @@ async function sessionFromToken(token: string | undefined): Promise<AuthSession 
     .select({ user: authUsers, expiresAt: sessions.expiresAt })
     .from(sessions)
     .innerJoin(authUsers, eq(authUsers.id, sessions.userId))
-    .where(and(eq(sessions.idHash, idHash), gt(sessions.expiresAt, new Date()), isNull(authUsers.deletedAt)))
+    .where(and(eq(sessions.idHash, idHash), gt(sessions.expiresAt, new Date()), isNull(authUsers.deletedAt), isNull(authUsers.bannedAt)))
     .limit(1);
   if (!row) return null;
   // Admins are the logins listed in ADMIN_EMAILS (a secret; "*" = anyone signed in, local dev only), as on the other boards.

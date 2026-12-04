@@ -5,6 +5,7 @@ import { getRequestDb } from "@/db/request";
 import { categories, contracts, countries, countryGroups, jobs } from "@/db/schema";
 import PublicLayout from "@/layouts/PublicLayout.astro";
 import { toAbsoluteUrl } from "@/lib/seo";
+import { adsFor } from "@/lib/ads";
 import AdMiddle from "@/components/ads/AdMiddle.astro";
 import AdTop from "@/components/ads/AdTop.astro";
 import Badge from "@/components/ui/Badge.astro";
@@ -56,6 +57,7 @@ const recentJobs = recentJobRows.map((row) => ({
   countryName: row.countries?.name ?? null,
   contractTitle: row.contracts?.title ?? null,
 }));
+adsFor(Astro, recentJobs.length > 0);
 
 const categoryRows = categoryTableRows.map((row) => ({
   id: row.id,

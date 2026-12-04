@@ -1,0 +1,45 @@
+---
+/** /admin/ai: CV readings on this board, tokens, cost, failures (30 days). */
+import Admin from "@/layouts/AdminPage.astro";
+import { aiByDay, aiCost } from "@/lib/admin/data";
+
+export const prerender = false;
+
+const rows = await aiByDay(30);
+const days = new Map<string, { day: string; calls: number; ok: number; failed: number; input: number; output: number; ms: number[] }>();
+for (const r of rows) {
+  const d = days.get(r.day) ?? { day: r.day, calls: 0, ok: 0, failed: 0, input: 0, output: 0, ms: [] };
+  d.calls += r.calls;
+  if (r.status === "ok") d.ok += r.calls;
+  else if (["failed", "truncated"].includes(r.status)) d.failed += r.calls;
+  d.input += r.input;
+  d.output += r.output;
+  if (r.ms) d.ms.push(r.ms);
+  days.set(r.day, d);
+}
+const byStatus = new Map<string, number>();
+for (const r of rows) byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + r.calls);
+const total = [...days.values()].reduce((a, d) => ({ input: a.input + d.input, output: a.output + d.output }), { input: 0, output: 0 });
+---
+
+<Admin title="AI Usage (30 Days)">
+  <p>Estimated cost: <b>${aiCost(total.input, total.output).toFixed(3)}</b> for {total.input.toLocaleString("en")} input and {total.output.toLocaleString("en")} output tokens (Workers AI list prices).</p>
+  <h2>By Status</h2>
+  {byStatus.size === 0 ? <p class="muted">No CV readings in the last 30 days.</p> : (
+    <table><tbody>{[...byStatus].map(([s, n]) => <tr><td>{s}</td><td class="num">{n}</td></tr>)}</tbody></table>
+  )}
+  <p class="muted"><small>ok, failed and truncated are model calls (they count towards the daily cap per user); no_text, unsupported, too_large and convert_failed were rejected before the model.</small></p>
+  <h2>By Day</h2>
+  <table>
+    <thead><tr><th>Day</th><th class="num">Calls</th><th class="num">OK</th><th class="num">Failed</th><th class="num">Tokens in / out</th><th class="num">Avg Time</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+      {[...days.values()].map((d) => (
+        <tr>
+          <td>{d.day}</td><td class="num">{d.calls}</td><td class="num">{d.ok}</td><td class={`num ${d.failed ? "bad" : ""}`}>{d.failed}</td>
+          <td class="num">{d.input} / {d.output}</td><td class="num">{d.ms.length ? `${(d.ms.reduce((a, b) => a + b, 0) / d.ms.length / 1000).toFixed(1)} s` : ""}</td>
+          <td class="num">${aiCost(d.input, d.output).toFixed(4)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</Admin>

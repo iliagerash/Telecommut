@@ -1,6 +1,7 @@
 ---
 import { and, desc, eq, sql } from "drizzle-orm";
 
+import { adsFor } from "@/lib/ads";
 import AdMiddle from "@/components/ads/AdMiddle.astro";
 import AdTop from "@/components/ads/AdTop.astro";
 import Badge from "@/components/ui/Badge.astro";
@@ -80,7 +81,7 @@ if (pagination.page > 1 && items.length === 0) {
 
 const categoryTitle = categoryId !== null ? (categoryRowsRaw.find((row) => row.id === categoryId)?.title ?? null) : null;
 const countryGroupNameById = new Map(countryGroupRows.map((row) => [String(row.id), row.name]));
-const noAds = items.length === 0;
+adsFor(Astro, items.length > 0);
 const prevPage = pagination.page > 1 ? pagination.page - 1 : null;
 const nextPage = hasNext ? pagination.page + 1 : null;
 const robots = query ? "noindex,nofollow" : "index,follow";
@@ -186,7 +187,6 @@ const resultSummary = totalResults > 0
   robots={robots}
   prevPath={prevPage ? buildPageHref(prevPage) : undefined}
   nextPath={nextPage ? buildPageHref(nextPage) : undefined}
-  noAds={noAds}
   jsonLd={{
     "@context": "https://schema.org",
     "@graph": [

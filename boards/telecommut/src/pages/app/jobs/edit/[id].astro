@@ -69,7 +69,7 @@ const successText = (Astro.url.searchParams.get("success") ?? "").trim();
 const userImage = String(profileUser?.image ?? session.user.image ?? "").trim();
 ---
 
-<PublicLayout title="Edit Job" description="Edit your remote job post." robots="noindex,nofollow" noAds={true}>
+<PublicLayout title="Edit Job" description="Edit your remote job post." robots="noindex,nofollow">
   <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
     <h1 class="text-3xl font-semibold tracking-tight">Edit Job</h1>
     <JobEditorForm

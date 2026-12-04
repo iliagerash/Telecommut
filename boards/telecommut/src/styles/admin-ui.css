@@ -1,0 +1,115 @@
+/*
+ * The look of the admin pages that are shared with the other boards (Overview, Traffic, SEO, the WAF pages): their markup is plain
+ * semantic HTML plus a few helper classes, styled here with the same tokens as the Tailwind admin pages (global.css), so every admin
+ * page looks alike. Everything is scoped to `.admin-ui`, except what scripts/admin.ts adds to <body> (dialogs, toasts, the UA menu).
+ */
+.admin-ui { font-size: 0.9rem; line-height: 1.5; color: var(--foreground); }
+.admin-ui h2 { margin: 1.75rem 0 0.6rem; font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; }
+.admin-ui h2:first-child { margin-top: 0; }
+.admin-ui h3 { margin: 1.25rem 0 0.5rem; font-size: 1rem; font-weight: 600; }
+.admin-ui p { margin: 0.5rem 0; }
+.admin-ui a { text-decoration: underline; text-underline-offset: 2px; }
+.admin-ui code, .admin-ui pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82em; }
+.admin-ui code { background: var(--muted); border-radius: 0.35rem; padding: 0.05rem 0.35rem; }
+.admin-ui pre { background: var(--muted); border: 1px solid var(--border); border-radius: 0.75rem; padding: 0.75rem; overflow: auto; max-height: 20rem; white-space: pre-wrap; word-break: break-all; }
+.admin-ui small { font-size: 0.8em; }
+.admin-ui hr { border: 0; border-top: 1px solid var(--border); margin: 1.25rem 0; }
+.admin-ui label { display: block; font-weight: 500; font-size: 0.85rem; }
+.admin-ui details { border: 1px solid var(--border); border-radius: 0.75rem; background: var(--card); padding: 0.5rem 0.9rem; margin: 0.5rem 0; }
+.admin-ui details > summary { cursor: pointer; font-weight: 600; }
+.admin-ui details[open] > summary { margin-bottom: 0.5rem; }
+
+/* Tables */
+.table-scroll, .admin-ui .table-scroll { overflow-x: auto; }
+.admin-ui table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--card); border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; font-size: 0.85rem; margin: 0.5rem 0 1rem; }
+.admin-ui thead th { background: color-mix(in oklab, var(--muted) 70%, transparent); text-align: left; font-weight: 600; }
+.admin-ui th, .admin-ui td { padding: 0.45rem 0.75rem; white-space: nowrap; vertical-align: top; }
+.admin-ui tbody tr + tr td, .admin-ui thead + tbody tr:first-child td { border-top: 1px solid var(--border); }
+.admin-ui tbody tr:hover td { background: color-mix(in oklab, var(--muted) 45%, transparent); }
+.admin-ui td.wrap, .admin-ui th.wrap { white-space: normal; }
+.admin-ui .num { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-ui tr.covered td { opacity: 0.55; }
+.admin-ui tr.total td { border-top: 0; padding-top: 0.15rem; padding-bottom: 0.15rem; }
+.admin-ui table td > small, .admin-ui table td > a { vertical-align: baseline; }
+
+/* Cards and tabs */
+.admin-ui .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.9rem; margin: 0.5rem 0 1rem; }
+.admin-ui .card { padding: 0.9rem 1rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); }
+.admin-ui .card b { display: block; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.admin-ui .card small { color: var(--muted-foreground); }
+.admin-ui .tabs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.admin-ui .page-tabs { gap: 0.4rem; border-bottom: 1px solid var(--border); padding-bottom: 0.6rem; margin-bottom: 1.25rem; }
+.admin-ui .page-tabs a { padding: 0.35rem 0.9rem; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; font-weight: 500; }
+.admin-ui .page-tabs a:hover { background: var(--secondary); }
+.admin-ui .page-tabs a[aria-current='true'] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.admin-ui .host-filter { margin: 0 0 1rem; }
+.admin-ui .host-filter label { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; }
+
+/* Colours */
+.admin-ui .ok { color: #047857; }
+.admin-ui .warn { color: #b45309; }
+.admin-ui .bad { color: #b91c1c; }
+.admin-ui .muted { color: var(--muted-foreground); }
+.admin-ui .bar { display: inline-block; height: 0.6rem; background: var(--primary); border-radius: 3px; vertical-align: middle; margin-right: 0.4rem; }
+.admin-ui .badge { display: inline-block; font-size: 0.72rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--secondary); color: var(--secondary-foreground); margin-left: 0.25rem; white-space: nowrap; }
+.admin-ui .badge.waf { background: #fde2e1; color: #8a1c17; }
+.admin-ui .badge.list { background: #e4ecfd; color: #1d3f8a; }
+
+/* Forms: one size for every control */
+.admin-ui .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.admin-ui form.inline { display: inline-flex; gap: 0.5rem; align-items: center; margin: 0; flex-wrap: wrap; }
+.admin-ui input:not([type='checkbox']):not([type='radio']):not([type='hidden']), .admin-ui select, .admin-dialog input:not([type='checkbox']) {
+  height: 2.5rem; padding: 0 0.75rem; font-size: 0.9rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--background); color: inherit; max-width: 100%;
+}
+.admin-ui select { padding-right: 2rem; }
+.admin-ui textarea, .admin-dialog textarea { width: 100%; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--background); font-family: ui-monospace, monospace; font-size: 0.78rem; }
+.admin-ui input[type='checkbox'] { margin: 0; }
+.admin-ui button, .admin-dialog button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; height: 2.5rem; padding: 0 1rem; border: 1px solid var(--primary); border-radius: 0.75rem;
+  background: var(--primary); color: var(--primary-foreground); font-size: 0.9rem; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.admin-ui button:hover, .admin-dialog button:hover { opacity: 0.9; }
+.admin-ui button:disabled, .admin-dialog button:disabled { opacity: 0.5; cursor: not-allowed; }
+.admin-ui button.secondary, .admin-dialog button.secondary, .admin-dialog button.outline { background: transparent; color: inherit; border-color: var(--border); }
+.admin-ui button.secondary:hover, .admin-dialog button.secondary:hover { background: var(--secondary); opacity: 1; }
+.admin-ui button.warn-btn { background: #b45309; border-color: #b45309; color: #fff; }
+.admin-ui button.danger-btn { background: #c62828; border-color: #c62828; color: #fff; }
+.admin-ui button.ok-btn { background: #047857; border-color: #047857; color: #fff; }
+.admin-ui button.icon, .admin-ui a.icon { height: auto; padding: 0.1rem 0.2rem; background: none; border: 0; color: var(--primary); line-height: 1; display: inline-flex; vertical-align: middle; cursor: pointer; text-decoration: none; }
+.admin-ui button.icon:disabled { color: var(--muted-foreground); opacity: 0.45; cursor: not-allowed; }
+.admin-ui button.icon svg, .admin-ui a.icon svg { width: 15px; height: 15px; }
+.admin-ui .icons { margin-top: 0.3rem; display: flex; gap: 0.15rem; flex-wrap: wrap; }
+.admin-ui .copy { cursor: pointer; }
+
+/* Buttons inside table cells are smaller, so a row of actions stays on one line */
+.admin-ui td button:not(.icon) { height: 2rem; padding: 0 0.65rem; font-size: 0.8rem; border-radius: 0.6rem; }
+
+/* Popovers (country shares, user agents): on hover, or on focus for touch */
+.admin-ui .pop { position: relative; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; outline: none; }
+.admin-ui .pop-body { display: none; position: absolute; left: 0; top: calc(100% + 4px); z-index: 50; min-width: 7rem; max-width: 36rem; padding: 0.45rem 0.7rem; border-radius: 0.5rem; background: #161b2e; color: #fff; font-size: 0.85rem; line-height: 1.45; white-space: nowrap; text-decoration: none; cursor: text; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); }
+.admin-ui .pop-body.ua-list { white-space: normal; width: max-content; }
+.admin-ui .pop-body .ua { display: block; padding: 0.1rem 0; border-bottom: 1px solid rgb(255 255 255 / 0.12); word-break: break-all; }
+.admin-ui .pop:hover > .pop-body, .admin-ui .pop:focus-within > .pop-body { display: block; }
+.admin-ui pre.json, .admin-ui pre.expr { font-size: 0.8rem; max-height: 20rem; }
+
+/* What scripts/admin.ts adds to <body> */
+.admin-dialog { border: 1px solid var(--border); border-radius: 1rem; padding: 0; background: var(--card); color: var(--card-foreground); max-width: min(96vw, 36rem); box-shadow: 0 20px 50px rgb(0 0 0 / 0.25); }
+.admin-dialog::backdrop { background: rgb(10 25 35 / 0.45); }
+.admin-dialog article { padding: 1.25rem; min-width: min(30rem, 90vw); font-size: 0.9rem; }
+.admin-dialog article > input { width: 100%; margin-bottom: 0.5rem; }
+.admin-dialog h3 { margin: 0 0 0.75rem; font-size: 1.1rem; font-weight: 600; }
+.admin-dialog footer { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+.admin-dialog pre { font-size: 0.78rem; max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.admin-dialog textarea { height: 50vh; }
+.admin-dialog.wide { max-width: 96vw; width: 96vw; }
+.admin-dialog .dialog-body { max-height: 70vh; overflow: auto; }
+.admin-dialog .dialog-body table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.admin-dialog .dialog-body td, .admin-dialog .dialog-body th { padding: 0.25rem 0.4rem; text-align: left; white-space: nowrap; }
+.admin-dialog .dialog-body td.wrap { white-space: normal; }
+.admin-dialog .dialog-body .num { text-align: right; }
+.admin-dialog label { font-size: 0.9rem; }
+#admin-toast { position: fixed; right: 1rem; bottom: 1rem; z-index: 1000; display: flex; flex-direction: column; gap: 0.5rem; max-width: min(32rem, calc(100vw - 2rem)); }
+#admin-toast p { margin: 0; padding: 0.6rem 2.2rem 0.6rem 0.9rem; border-radius: 0.75rem; background: var(--card); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); border: 1px solid var(--border); position: relative; font-size: 0.9rem; }
+#admin-toast .toast-close { position: absolute; right: 0.3rem; top: 0.3rem; height: auto; padding: 0 0.4rem; background: none; border: 0; color: inherit; font-size: 1.1rem; cursor: pointer; }
+#ua-menu { position: fixed; z-index: 1001; display: flex; gap: 0.35rem; padding: 0.35rem; border-radius: 0.75rem; background: var(--card); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); border: 1px solid var(--border); }
+#ua-menu button { height: 2rem; padding: 0 0.7rem; font-size: 0.85rem; border-radius: 0.6rem; border: 1px solid var(--primary); background: var(--primary); color: var(--primary-foreground); cursor: pointer; }
