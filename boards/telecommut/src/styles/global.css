@@ -60,7 +60,8 @@
     --secondary: oklch(0.94 0.02 210);
     --secondary-foreground: oklch(0.25 0.05 232);
     --muted: oklch(0.96 0.01 210);
-    --muted-foreground: oklch(0.4 0.05 230);
+    /* Secondary text (captions, notes, labels, nav): was oklch(0.4 …), too pale on the light panels. */
+    --muted-foreground: oklch(0.25 0.04 230);
     --accent: oklch(0.86 0.12 78);
     --accent-foreground: oklch(0.26 0.03 246);
     --destructive: oklch(0.59 0.2 28);
@@ -127,6 +128,12 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+
+  /* Placeholders: Tailwind's default is the text colour at half strength, hardly visible. */
+  ::placeholder {
+    color: var(--muted-foreground);
+    opacity: 0.7;
   }
 
   body {

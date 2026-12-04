@@ -33,14 +33,15 @@ if (access) {
   }
 }
 const truncated = crawls.length >= JOB_CRAWL_LIMIT;
-// A job URL ends in its id: /job/<slug>-<id>, or /jobs/view/<id>.html (family D).
-const jobId = (path: string) => Number(/(?:-|\/view\/)(\d+)(?:\.html)?$/.exec(path)?.[1] ?? 0);
+// A job URL ends in its id: /jobs/<id> (the canonical one) or the old /jobs/view/<id>.
+const jobId = (path: string) => Number(/\/jobs\/(?:view\/)?(\d+)(?:\.html)?$/.exec(path)?.[1] ?? 0);
 const crawlIds = [...new Set(crawls.map((c) => jobId(c.path)).filter(Boolean))];
 const posted = new Map<number, string>();
 for (let i = 0; i < crawlIds.length; i += 90) {
   const chunk = crawlIds.slice(i, i + 90);
-  const { results } = await db.prepare(`SELECT id, posted_at FROM jobs WHERE id IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).all<{ id: number; posted_at: string }>();
-  for (const r of results) posted.set(r.id, r.posted_at);
+  // `published` is the posting date, in epoch seconds.
+  const { results } = await db.prepare(`SELECT id, published FROM jobs WHERE id IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).all<{ id: number; published: number }>();
+  for (const r of results) posted.set(r.id, new Date(r.published * 1000).toISOString());
 }
 const bucket = (id: number) => {
   const at = posted.get(id);
