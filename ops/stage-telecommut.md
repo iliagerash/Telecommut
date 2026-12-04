@@ -1,5 +1,7 @@
 # Telecommut: from the old host to Cloudflare (runbook)
 
+**Status 2026-12-04: steps 0 to 4 are done and the site is live on Cloudflare; see DEV_PLAN.md (Stage 4) for what is left (Search Console, user notice, AdSense check, old host).**
+
 The owner runs these steps; the numbered checks say what must be true before going on. Commands are from the repo root (`~/Work/Telecommut`).
 Shell: `export PATH="$HOME/Library/pnpm/bin:$HOME/.nvm/versions/node/v26.14.0/bin:/opt/homebrew/bin:$PATH"`.
 
@@ -49,7 +51,7 @@ The old host marks parser rows as exported; the new importer only sees rows afte
 2. **Delta migration:** `node ops/migrate-mysql.mjs --ssh … --app-dir … --remote --since '<the time of the test migration>'` (jobs, users, resumes changed since; the report shows `delta run`). Photos changed since: `--phases files … --rclone` again (existing files are skipped).
 3. DNS: delete the old A/AAAA/CNAME records of `telecommut.com` and `www` (the Worker's custom domains replace them). `node ops/run.mjs deploy` (the routes are in `wrangler.jsonc`). Check `https://telecommut.com/` and `www` (301 to the apex).
 4. `SHOW_ADS=true` in `.env`, deploy again; check an ad page opened from a Google search result (ad slots appear) and directly (they do not).
-5. `node ops/purge.mjs`; `/sitemap.xml`, `/sitemap_core.xml`, `/categories.xml` resubmitted in Search Console and Bing Webmaster Tools (same URLs as before); IndexNow: `IMPORT_ENABLED=true`, then the first drip pings the new URLs.
+5. `node ops/purge.mjs`; `/sitemap.xml` (the only sitemap) submitted in Search Console and Bing Webmaster Tools; IndexNow: `IMPORT_ENABLED=true`, then the first drip pings the new URLs.
 6. Scripts host: install `ops/vps/crontab` (see `ops/vps/README.md`) and set `IMPORT_ENABLED=true` in its `.env`.
 7. Tell the users: passwords are gone, "Sign in" with the email link or Google (a banner or mail).
 

@@ -2,5 +2,3 @@ User-agent: *
 Disallow: /cdn-cgi
 
 Sitemap: https://telecommut.com/sitemap.xml
-Sitemap: https://telecommut.com/sitemap_core.xml
-Sitemap: https://telecommut.com/categories.xml

@@ -20,7 +20,7 @@ export function cacheProfile(pathname: string): CacheProfile | null {
   if (match) return { maxAge: 6 * HOUR, swr: 24 * HOUR, tags: [`job-${match[1]}`] };
   match = /^\/categories\/([^/]+)$/.exec(path);
   if (match) return { maxAge: HOUR, swr: 24 * HOUR, tags: [`category-${match[1]}`, "jobs"] };
-  if (["/sitemap.xml", "/sitemap_core.xml", "/categories.xml"].includes(path)) return { maxAge: HOUR, swr: 24 * HOUR, tags: ["jobs"] };
+  if (path === "/sitemap.xml") return { maxAge: HOUR, swr: 24 * HOUR, tags: ["jobs"] };
   if (["/help", "/contact", "/privacy-policy", "/terms-and-conditions", "/employer-terms"].includes(path)) {
     return { maxAge: 24 * HOUR, swr: 7 * 24 * HOUR, tags: ["static"] };
   }
