@@ -51,6 +51,11 @@ if (access) {
       }
       map.set(d, e);
     }
+    // Every UTC day of the window, today first; days without page views show zeros.
+    for (let i = 0; i < DAYS; i++) {
+      const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+      if (!map.has(d)) map.set(d, { day: d, views: 0, visitors: 0, bots: 0 });
+    }
     byDay = [...map.values()].sort((a, b) => b.day.localeCompare(a.day));
     const rows = (list: Row[]) => list.map((r) => ({ label: String(r.label || '(none)'), value: Number(r.value) }));
     tables = [
@@ -88,12 +93,12 @@ const hitRatio = (() => {
   {error && <p class="bad">{error}</p>}
 
   <h2>Visitors</h2>
-  {byDay.length > 0 ? (
+  {access && !error ? (
     <table>
       <thead><tr><th>Day (UTC)</th><th class="num">Visitors</th><th class="num">Page Views</th><th class="num">Views per Visitor</th><th class="num">Data-Centre Views</th></tr></thead>
       <tbody>{byDay.map((d) => <tr><td>{d.day}</td><td class="num">{nf.format(d.visitors)}</td><td class="num">{nf.format(d.views)}</td><td class="num">{d.visitors ? (d.views / d.visitors).toFixed(1) : '–'}</td><td class="num muted">{nf.format(d.bots)}</td></tr>)}</tbody>
     </table>
-  ) : access && !error && <p class="muted">No page views in the last {DAYS} days.</p>}
+  ) : null}
 
   {funnel.length > 0 && (
     <>
