@@ -1,0 +1,5 @@
+---
+// Old password-era links (verification and reset emails already sent): signing in is by email link or Google now.
+export const prerender = false;
+return Astro.redirect("/auth/login", 301);
+---

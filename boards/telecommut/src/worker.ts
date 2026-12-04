@@ -153,6 +153,8 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
   }
 
   let out = toClient(response, state);
+  // The test Worker (<name>.<account>.workers.dev) must never be indexed.
+  if (url.hostname.endsWith(".workers.dev")) out.headers.set("x-robots-tag", "noindex, nofollow");
   if (setCookie) out.headers.append("set-cookie", setCookie);
   if (method === "HEAD") out = new Response(null, out);
 

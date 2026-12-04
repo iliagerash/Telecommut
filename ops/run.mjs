@@ -7,7 +7,8 @@
  *   pnpm deploy --board telecommut     build, then wrangler deploy with plain vars from .env
  *   pnpm deploy --board telecommut --dry-run   build and show what wrangler would upload
  *   pnpm deploy --board telecommut --test      deploy to <name>.<account>.workers.dev only: the built config loses its routes
- *                                      (the domain keeps serving the old site); wrangler.jsonc is not touched
+ *                                      (the domain keeps serving the old site); wrangler.jsonc is not touched.
+ *                                      `--url https://<name>.<account>.workers.dev` makes that the site's own URL (PUBLIC_APP_URL); ads are off
  * `--board` is optional here (one board in the repo).
  * Secrets are never passed here; set them once with `wrangler secret put`.
  */
@@ -51,7 +52,14 @@ switch (command) {
       conf.workers_dev = true;
       writeFileSync(file, JSON.stringify(conf));
     }
-    const vars = Object.entries(workerVars(loadEnv(board))).filter(([k]) => !SECRETS.has(k));
+    const all = workerVars(loadEnv(board));
+    if (argv.includes('--test')) {
+      // The test Worker is its own site: links, sitemaps and the Google redirect use its URL, and it never shows ads.
+      const at = argv.indexOf('--url');
+      if (at >= 0) all.PUBLIC_APP_URL = argv[at + 1].replace(/\/+$/, '');
+      all.SHOW_ADS = 'false';
+    }
+    const vars = Object.entries(all).filter(([k]) => !SECRETS.has(k));
     const dry = argv.includes('--dry-run');
     const args = ['exec', 'wrangler', 'deploy', ...(dry ? ['--dry-run'] : []), ...vars.flatMap(([k, v]) => ['--var', `${k}:${v}`])];
     console.log(`${dry ? 'Dry run: ' : ''}deploying ${board.dir} (${board.name}) with ${vars.length} vars (secrets excluded)`);

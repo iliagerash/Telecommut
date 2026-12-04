@@ -16,7 +16,7 @@ Shell: `export PATH="$HOME/Library/pnpm/bin:$HOME/.nvm/versions/node/v26.14.0/bi
 
 ```sh
 node ops/db-migrate.mjs --remote                       # schema + traffic tables into D1 `telecommut`
-node ops/run.mjs deploy --test                         # builds, deploys to telecommut.<account>.workers.dev only (no routes yet)
+node ops/run.mjs deploy --test --url https://telecommut.iliagerash.workers.dev   # builds, deploys to telecommut.<account>.workers.dev only (no routes yet); ads off, noindex
 node ops/secrets-put.mjs                               # secrets from .env (runbook of `--dry-run` first)
 ```
 Check: the test Worker's home page loads (empty lists, no jobs yet); `/internal/*` answers 401 without the token; `/indexnow-key.txt` shows the key.

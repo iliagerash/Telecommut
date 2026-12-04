@@ -1,0 +1,47 @@
+---
+import LegalPage from "@/components/LegalPage.astro";
+import { readEnv } from "@/lib/env";
+
+export const prerender = false;
+
+const contact = readEnv("CONTACT_EMAIL") ?? "support@telecommut.com";
+---
+
+<LegalPage
+  title="Employer Terms"
+  description="Terms for employers who post jobs and read resumes on Telecommut."
+  path="/employer-terms"
+  intro="These terms add to the general terms and conditions."
+>
+  <h2>1. Employer accounts</h2>
+  <ul>
+    <li>An employer account is for a real company or organization that hires. You confirm that the details you give are correct and that you may act for the company.</li>
+    <li>We may ask for more information, and may refuse, suspend or close an account, for example when details cannot be verified or the account is misused.</li>
+    <li>Employer accounts are free. If we introduce paid features, we tell you before anything is charged.</li>
+  </ul>
+
+  <h2>2. Job posts</h2>
+  <ul>
+    <li>Jobs you post must be real, current openings that you are hiring for (or recruiting for, if you are an agency, which you say in the post).</li>
+    <li>Posts must be lawful and must not discriminate, for example by sex, age, origin, religion, disability or sexual orientation, beyond what the law allows for the job.</li>
+    <li>You never ask candidates for money, and you do not use posts to sell training, products or services.</li>
+    <li>We may review a post before it appears, change its presentation, and remove posts that break these rules or that we receive well-founded complaints about.</li>
+  </ul>
+
+  <h2>3. Candidate resumes</h2>
+  <ul>
+    <li>Signed-in employers can search and read the resumes candidates have published on Telecommut. A resume may include the candidate's contact details.</li>
+    <li>You use resumes and contact details only to recruit for real openings. You do not copy resumes in bulk, export them into other databases, sell or pass them on, or use them for marketing.</li>
+    <li>When you contact a candidate, or a candidate contacts you, you are responsible for their data as an independent controller under the privacy laws that apply to you: keep it secure, keep it only as long as the recruitment needs, and answer the candidate's requests.</li>
+    <li>We may suspend an employer account that misuses resumes.</li>
+  </ul>
+
+  <h2>4. Responsibility</h2>
+  <p>
+    You are responsible for your posts and for how you handle candidates' data. As far as the law allows, we are not liable for hiring decisions, for the
+    content of employer posts, or for what employers do with data candidates share with them.
+  </p>
+
+  <h2>5. Contact</h2>
+  <p>Questions or complaints: <a href={`mailto:${contact}`}>{contact}</a>.</p>
+</LegalPage>

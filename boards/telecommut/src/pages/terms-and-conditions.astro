@@ -1,110 +1,75 @@
 ---
-import PublicLayout from "@/layouts/PublicLayout.astro";
-import { toAbsoluteUrl } from "@/lib/seo";
+import LegalPage from "@/components/LegalPage.astro";
+import { readEnv } from "@/lib/env";
 
-const termsJsonLd = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "BreadcrumbList",
-      itemListElement: [
-        {
-          "@type": "ListItem",
-          position: 1,
-          name: "Home",
-          item: toAbsoluteUrl("/"),
-        },
-        {
-          "@type": "ListItem",
-          position: 2,
-          name: "Terms and Conditions",
-          item: toAbsoluteUrl("/terms-and-conditions"),
-        },
-      ],
-    },
-    {
-      "@type": "WebPage",
-      name: "Terms and Conditions",
-      url: toAbsoluteUrl("/terms-and-conditions"),
-      description: "Terms and conditions for using Telecommut.",
-      inLanguage: "en",
-    },
-  ],
-};
+export const prerender = false;
+
+const operator = readEnv("PRIVACY_CONTROLLER") ?? "Rekrut LTD";
+const contact = readEnv("CONTACT_EMAIL") ?? "support@telecommut.com";
 ---
 
-<PublicLayout
+<LegalPage
   title="Terms and Conditions"
-  description="Terms and conditions for using Telecommut."
-  robots="noindex,nofollow"
-  noAds
-  canonicalPath="/terms-and-conditions"
-  jsonLd={termsJsonLd}
+  description="Terms for using Telecommut."
+  path="/terms-and-conditions"
+  intro="Employers also accept the employer terms."
 >
-  <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
-    <h1 class="mt-3 text-4xl font-semibold tracking-tight">Terms and Conditions</h1>
-  </section>
+  <p>
+    These terms apply to your use of Telecommut.com, run by {operator}, a company registered in England and Wales. By using the site you agree to them.
+    If you do not agree, please do not use it.
+  </p>
 
-  <section class="legal-copy glass-panel mt-4 rounded-2xl border p-5 md:p-6">
+  <h2>Using Telecommut</h2>
+  <p>
+    You must give accurate information, keep your sign-in secure and use the site lawfully. Use the account type that fits what you publish: job seekers
+    publish resumes, employers publish jobs. Do not try to break the security of the site, to access data that is not meant for you, or to collect
+    jobs or resumes in bulk by scripts without our written permission.
+  </p>
 
-    <p><strong>BEFORE ACCESSING THIS WEB SITE, YOU SHOULD READ THE FOLLOWING TERMS OF SERVICE CAREFULLY AS THEY GOVERN YOUR USE OF THIS WEB SITE. IF YOU DO NOT AGREE WITH THESE TERMS OF SERVICE, YOU ARE NOT GRANTED PERMISSION TO ACCESS OR OTHERWISE USE THIS WEB SITE. ACCORDINGLY, PLEASE EXIT THIS WEB SITE.</strong></p>
+  <h2>Employers</h2>
+  <p>Employers who post jobs or read resumes also accept the <a href="/employer-terms">employer terms</a>.</p>
 
-    <p>The following Terms of Service govern and apply to your use and/or reliance upon this web site Telecommut.com.</p>
+  <h2>Jobs, resumes and applications</h2>
+  <p>
+    Publishing jobs and resumes is free. You are responsible for what you publish: it must be accurate, lawful and yours to publish, and must not contain
+    spam, fraud, discrimination, illegal offers, malware or misleading information. Employers who are signed in can read the resumes that are published,
+    including the contact details in them; see the <a href="/privacy-policy">privacy policy</a>.
+  </p>
 
-    <p>Access and/or use of any Telecommut.com web site are subject to the terms and conditions set forth herein and all applicable laws, statutes, and/or regulations. Telecommut.com may revise these Terms and Conditions from time to time without further notice by updating this web page. Your access or use of Telecommut.com web site indicates your acceptance of these terms and conditions, and your representation that you are at least eighteen (18) years of age or older.</p>
+  <h2>Moderation</h2>
+  <p>
+    We may review, change or remove content and suspend accounts that break these terms, harm other users or create security or legal risks. We do not
+    promise that every job is accurate, still open or suitable for you.
+  </p>
 
-    <br/>
-    <h3>Disclaimer of Warranties and Limitation of Liability</h3>
+  <h2>External links and communications</h2>
+  <p>
+    Many jobs link to an employer's website or an email address. We are not responsible for those websites, for hiring decisions, for employment
+    relationships, or for communications that take place outside Telecommut.
+  </p>
 
-    <p>Telecommut.com will use reasonable efforts to include accurate and up-to-date information on Telecommut.com web site, but all information is provided "As Is." Telecommut.com makes no warranties or representations as to the accuracy of information presented on Telecommut.com web site and disclaims all warranties, express or implied, including any warranties of merchantability, fitness for a particular purpose, and non-infringement to the full extent permitted by applicable law.</p>
+  <h2>Our content</h2>
+  <p>
+    The design, name and software of Telecommut belong to us. You keep the rights to what you publish and give us the right to show it on the site and in
+    search engines for as long as it is published.
+  </p>
 
-    <p>In addition, any information presented on Telecommut.com web site as of a particular date may only be accurate as of such date and Telecommut.com disclaims any responsibility to update such information. Telecommut.com shall not be held responsible for any action taken that is based on the information presented on Telecommut.com web site, and all users of Telecommut.com web site agree that all access and use of Telecommut.com web site, and any and all content presented on Telecommut.com web site, is at the user's own risk.</p>
+  <h2>Disclaimer and limit of liability</h2>
+  <p>
+    We make reasonable efforts to keep the information on Telecommut accurate and up to date, but it is provided as it is, without warranty. As far as the
+    law allows, we are not liable for indirect or consequential loss arising from your use of the site or from not being able to use it, nor for what
+    employers and candidates do with each other's data or offers. Nothing in these terms limits liability that cannot be limited by law.
+  </p>
 
-    <p>Neither Telecommut.com nor any of its agents or affiliates shall be liable for any direct, incidental, consequential, indirect, or punitive damages arising out of user's access, use, or inability to use Telecommut.com web site, or any errors or omissions in the content of Telecommut.com web site.</p>
+  <h2>Deleting content and your account</h2>
+  <p>
+    You can delete your own jobs and resumes, and your account, from your account pages. You can also ask us at <a href={`mailto:${contact}`}>{contact}</a>.
+  </p>
 
-    <p>Any communication or material you transmit to Telecommut.com web site or internet electronic mail is transmitted by you on a non-confidential basis. Telecommut.com makes no promise, express or implied, not to use such communication or material for any purpose whatsoever, including reproduction, publication, broadcast and posting.</p>
-
-    <br/>
-    <h3>Intellectual Property Rights</h3>
-
-    <p>All material contained on Telecommut.com web site, unless otherwise indicated, is protected by law including, but not limited to, United States copyright, trade secret, and trademark law, as well as other state, national, and international laws and regulations. Except as expressly provided herein, Telecommut.com does not grant any express or implied right to you. By posting jobs on Telecommut.com web site, you agree to allow Telecommut.com to use your company names, and logos identifying your products and services, including any published company descriptions, in order to promote your job postings.</p>
-
-    <br/>
-    <h3>Acceptable Site Use</h3>
-
-    <p>Users are prohibited from violating or attempting to violate the security of Telecommut.com web site, including, without limitation, (a) accessing data not intended for such user or logging into a server or account which the user is not authorized to access, (b) attempting to probe, scan or test the vulnerability of a system or network or to breach security or authentication measures without proper authorization, (c) attempting to interfere with service to any user, host or network, including, without limitation, via means of submitting a virus to Telecommut.com web site, overloading, 'flooding', 'spamming', 'mailbombing' or 'crashing', (d) sending unsolicited e-mail, including promotions and/or advertising of products or services, or (e) forging any TCP/IP packet header or any part of the header information in any e-mail or newsgroup posting. Violations of system or network security may result in civil or criminal liability. Users are prohibited from using any device, software or routine to interfere or attempt to interfere with the proper working of Telecommut.com web site or any activity being conducted on this site.</p>
-
-    <br/>
-    <h3>Third Party web sites</h3>
-
-    <p>Telecommut.com web site may include hyperlinks to web sites maintained or controlled by others. Telecommut.com is not responsible for and does not routinely screen, approve, review or endorse the contents of or use of any of the products or services that may be offered at these web sites.</p>
-
-  </section>
-
-  <style>
-    .legal-copy :global(p) {
-      margin-top: 0.75rem;
-      color: var(--muted-foreground);
-      font-size: 0.925rem;
-      line-height: 1.6;
-    }
-
-    .legal-copy :global(h3) {
-      margin-top: 1.5rem;
-      font-size: 1.5rem;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-
-    .legal-copy :global(ul) {
-      margin-top: 0.75rem;
-      list-style: disc;
-      padding-left: 1.25rem;
-      color: var(--muted-foreground);
-    }
-
-    .legal-copy :global(a) {
-      text-decoration: underline;
-    }
-  </style>
-</PublicLayout>
+  <h2>Changes, law and contact</h2>
+  <p>
+    We may update these terms as the service changes; using the site after an update means you accept the new terms. They are governed by the law of
+    England and Wales, and the courts of England and Wales can decide disputes, without taking away any consumer rights you have where you live.
+    Questions: <a href={`mailto:${contact}`}>{contact}</a> or <a href="/contact">our contact form</a>.
+  </p>
+</LegalPage>

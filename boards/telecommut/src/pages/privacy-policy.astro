@@ -1,131 +1,104 @@
 ---
-import PublicLayout from "@/layouts/PublicLayout.astro";
-import { toAbsoluteUrl } from "@/lib/seo";
+import LegalPage from "@/components/LegalPage.astro";
+import { readEnv } from "@/lib/env";
 
-const privacyJsonLd = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "BreadcrumbList",
-      itemListElement: [
-        {
-          "@type": "ListItem",
-          position: 1,
-          name: "Home",
-          item: toAbsoluteUrl("/"),
-        },
-        {
-          "@type": "ListItem",
-          position: 2,
-          name: "Privacy Policy",
-          item: toAbsoluteUrl("/privacy-policy"),
-        },
-      ],
-    },
-    {
-      "@type": "WebPage",
-      name: "Privacy Policy",
-      url: toAbsoluteUrl("/privacy-policy"),
-      description: "Privacy policy for Telecommut users.",
-      inLanguage: "en",
-    },
-  ],
-};
+export const prerender = false;
+
+const controller = [readEnv("PRIVACY_CONTROLLER") ?? "Rekrut LTD", readEnv("PRIVACY_ADDRESS")].filter(Boolean).join(", ");
+const contact = readEnv("CONTACT_EMAIL") ?? "support@telecommut.com";
 ---
 
-<PublicLayout
-  title="Privacy Policy"
-  description="Privacy policy for Telecommut users."
-  canonicalPath="/privacy-policy"
-  robots="noindex,nofollow"
-  noAds
-  jsonLd={privacyJsonLd}
->
-  <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
-    <h1 class="mt-3 text-4xl font-semibold tracking-tight">Privacy Policy</h1>
-  </section>
+<LegalPage title="Privacy Policy" description="How Telecommut handles personal data." path="/privacy-policy">
+  <p>
+    {controller} (&ldquo;we&rdquo;) runs Telecommut.com and is responsible for the personal data processed on it. Contact:
+    {" "}<a href={`mailto:${contact}`}>{contact}</a>, or <a href="/contact">our contact form</a>.
+  </p>
 
-  <section class="legal-copy glass-panel mt-4 rounded-2xl border p-5 md:p-6">
+  <h2>What we store</h2>
+  <p>
+    When you sign in for the first time we create your account: we store your email address and, if you sign in with Google, your Google account id
+    and name. If you fill in your profile we also store your name, phone number and photo. If you use an employer account we store the company's
+    details (company name, contact person, phone, description and logo). We also store when you sign in, your sign-in sessions, and the jobs and
+    resumes you create. We do not use passwords.
+  </p>
 
-    <p>If you have questions or concerns regarding this statement, please <a href="/contact/">contact us</a>.</p><br/>
+  <h2>Why</h2>
+  <p>
+    So you can sign in, post and manage jobs and resumes, and so we can protect the service against abuse. The limits on sign-in link requests use a
+    hash of your IP address with a daily salt, never the address itself. Our legal basis is your consent when you create the account, the contract
+    you enter into by using the service, and our legitimate interest in keeping the service secure.
+  </p>
 
-    <p>Please take a minute to read the following policy so you understand how we use the personal information we ask you to submit. As we update and expand our services, this policy may change, so please refer back to it periodically. If you use any of our services, you agree to these terms.</p>
+  <h2>Resumes</h2>
+  <p>
+    A resume you publish contains what you fill in: the position you look for, category, country, desired salary, skills, the resume text, and the name,
+    email address, phone number and photo from your profile. <strong>Employers who are signed in on Telecommut can search and read it</strong>,
+    including those contact details. It is never shown to visitors who are not signed in and search engines are asked not to index it. It stays
+    visible until you delete it; you can delete a resume or your whole account at any time.
+  </p>
+  <p>
+    If you upload a resume file (PDF or Word) to fill in the form, the text of the file is read by Cloudflare Workers AI. The file is not stored, the
+    text is used only for that reading, and the result is deleted after 10 minutes at the latest. Cloudflare does not use the data to train AI models.
+  </p>
 
-    <br/>
-    <h3>Collection and Use of Information</h3>
+  <h2>Jobs</h2>
+  <p>
+    Most jobs come from recruitment sites and employers' own pages; the name of the company and the description are shown as published. If you post a job,
+    we show what you enter, and an administrator may review it before it appears. When you apply for a job you leave Telecommut and the
+    employer's own privacy policy applies.
+  </p>
 
-    <p>When you register with this web site (Telecommut.com), we ask you for personal information, such as your name, phone number, and email address. We use this information to process your requests, to communicate with you about the status of your requests, and to review and improve the service we provide to you. We may also use your email address to send you information about your account, such as newsletters to which you are subscribed during registration, as well as messages about any special offers, promotional announcements and consumer surveys, Telecommut.com services, account updates, services that may be of interest to you, or administrative messages regarding your account. You can manage your email list options under your account user settings.</p>
+  <h2>Cookies</h2>
+  <ul>
+    <li>A necessary sign-in cookie, valid for 90 days.</li>
+    <li>A short-lived cookie while you sign in with Google.</li>
+    <li>A cookie valid for 30 minutes that records whether a visit came from a search engine or a link. We use it only to protect advertisers against fake traffic.</li>
+  </ul>
+  <p>We have no tracking cookies of our own.</p>
 
-    <p>By registering on or using Telecommut.com Web Site, you consent to the disclosure of your personal information to our partners and affiliates. Telecommut.com does not rent, sell, or share personal information about you with third parties or non-affiliated companies, except as otherwise disclosed in this policy, or under the following circumstances:</p>
+  <h2>Ads</h2>
+  <p>
+    Some pages show ads from Google AdSense. Google uses cookies and similar technologies for advertising and measurement and may use them to show
+    interest-based ads. Where the law asks for consent, Google's consent message on the site lets you choose, and you can change your choice there at
+    any time. <a href="https://policies.google.com/technologies/ads" rel="noopener nofollow">How Google uses information from sites that use its services</a>
+    and Google's privacy policy apply. We do not sell your personal information.
+  </p>
 
-    <p>We disclose information:</p>
-    <ul>
-        <li>to companies and individuals we employ to perform services on our behalf,</li>
-        <li>if legally required to do so,</li>
-        <li>to protect the rights or property of Telecommut.com or our affiliated companies, or</li>
-        <li>to protect the personal safety of users or the general public.</li>
-    </ul><br/>
+  <h2>Request log</h2>
+  <p>
+    For security, and to stop bots and ad fraud, every request is logged with its IP address, network, country, browser (user agent), the page and the
+    referring site. The log is stored with Cloudflare for three months. We do this for our legitimate interest in understanding and protecting the
+    service.
+  </p>
 
-    <p>In order to serve you better and more efficiently, we may also share anonymous aggregated information about users with our partners and other third parties.</p>
+  <h2>Where your data is stored and who handles it</h2>
+  <p>
+    Your data is stored with Cloudflare (database, files, request log and the sending and receiving of email), which may process it in the United States
+    and other countries. Signing in with Google is subject to Google's privacy policy. We do not sell or rent personal data. We disclose it only to the
+    service providers that run Telecommut for us, when the law requires it, or to protect the rights, property or safety of our users and the public.
+  </p>
 
-    <p>We collect information from our users at several different points on the Site. When you register with us or apply for an external job, we ask for your email address. At this time, we may subscribe you to various email publications. You can unsubscribe from all publications at any time. If you are a registered member, <a href="/user/edit/">click here</a> to access your account and manage your email subscription. We will delete data on Telecommut.com Web Site that you have provided to us, upon request, through our <a href="/contact/">Contact</a> form.</p>
+  <h2>How long we keep it</h2>
+  <p>
+    Until you delete your account. Sign-in links stop working after 15 minutes and are deleted after a day, and sessions after 90 days. Accounts that
+    never confirmed an email address, and accounts that have not been used for more than a year and have no resume or job, are deleted.
+  </p>
 
-    <p>In some cases our software and web sites are utilized by our partners in a business alliance via their web community. In these cases, the information collected on our web sites is available to both parties.</p>
+  <h2>Your rights</h2>
+  <p>
+    You can change your details and delete your resumes, jobs and account on the account pages. You can ask us for a copy of your data, to correct it or to
+    stop using it, by writing to <a href={`mailto:${contact}`}>{contact}</a>. Depending on where you live (for example the UK or the EU under their data
+    protection laws, California and other US states, or Canada) you may have further rights, including to know what we hold about you, to have it
+    deleted or corrected, and not to be treated differently for using these rights. We answer within one month. You can also complain to the data
+    protection authority that applies to you.
+  </p>
 
-    <p>You should be aware that any personal information (such as email address or resumes), which you voluntarily display or distribute on Telecommut.com Web Site and on the Internet can be collected and used by others, no different than posting this information in a newspaper. This may result in your receiving unsolicited messages from third parties for which Telecommut.com is not responsible and has no ability to affect. If you click on a third party job posting and provide that party with your personal information, we have no responsibility or control over that information.</p>
+  <h2>Children</h2>
+  <p>Telecommut is not meant for anyone under 16 and we do not knowingly collect their data.</p>
 
-    <br/>
-    <h3>Viewing and Updating Your Information on the Network</h3>
-
-    <p>You always have complete access to the information you have provided to Telecommut.com Web Site. You can make changes to this information to update your account anytime. If you are a registered user, you may <a href="/user/edit/">click here</a> to manage your information.</p>
-
-    <br/>
-    <h3>Cookies</h3>
-
-    <p>Cookies are small pieces of data that are sent to your browser from a Web server and stored on your hard drive and/or your mobile device. In general, we use cookies and similar technologies to help us better serve you and improve your experience on our web sites. As you browse areas of Telecommut.com Web Site, cookies may be placed on your computer's hard drive and/or your mobile device which may allow us to collect information, such as your internet protocol address and mobile device identifier. Cookies allow us to track your account so you don't need to retype the information each time you visit our web sites. Cookies also allow us to provide certain services and features to you. You may refuse cookies in your browser, but doing so may result in certain services and features not functioning properly.</p>
-
-    <p>We use third-party advertising companies to serve ads and/or collect certain information when you visit our web sites. These advertisers may also serve cookies when you click on advertisements on Telecommut.com Web Site, or use pixel tags, web beacons, or similar technologies to collect non-personally identifiable aggregated information when users visit Telecommut.com Web Site in order to provide advertisements on our web sites, other sites, and other forms of media about goods and services that may be of interest to you. This common practice is known as "online behavioral advertising" or "interest based advertising". To learn more about this practice or to opt-out of this use of your anonymous information, please visit: <a href="http://www.networkadvertising.org/managing/opt_out.asp" rel="nofollow">http://www.networkadvertising.org/managing/opt_out.asp</a>. In addition, if you want to prevent a third-party advertiser from collecting data, you may visit each ad network's web site individually and opt-out. We do not have access to personal information, if any, gathered by advertisers.</p>
-
-    <p>Notwithstanding anything else in this policy, we or a data provider we have engaged may place or recognize a unique cookie on your browser (including on your mobile device) to enable you to receive customized ads or content, including through online behavioral advertising. These cookies contain no personally identifiable information. The cookies may reflect de-identified demographic or other data linked to data you voluntarily have submitted to us, e.g., your email address that we may share with a data provider solely in hashed, non-human readable form.</p>
-
-    <br/>
-    <h3>Cached Information</h3>
-
-    <p>There may be instances where information you have submitted to Telecommut.com Web Site is temporarily cached or stored by another site, such as Google.com, even after such information has been removed from Telecommut.com. These sites are maintained by third parties not controlled by Telecommut.com. Accordingly, Telecommut.com expressly disclaims any responsibility for the cached information displayed by these third party web sites.</p>
-
-    <br/>
-    <h3>Notification of Changes</h3>
-
-    <p>If we decide to change our privacy policy, we will post those changes here so our users are always aware of what information we collect, how we use it, and under what circumstances, if any, we disclose it.</p>
-
-    <p>If at any point you have questions or concerns about Telecommut.com privacy policy, please feel free to <a href="/contact/">contact us</a>.</p>
-
-  </section>
-
-  <style>
-    .legal-copy :global(p) {
-      margin-top: 0.75rem;
-      color: var(--muted-foreground);
-      font-size: 0.925rem;
-      line-height: 1.6;
-    }
-
-    .legal-copy :global(h3) {
-      margin-top: 1.5rem;
-      font-size: 1.5rem;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-
-    .legal-copy :global(ul) {
-      margin-top: 0.75rem;
-      list-style: disc;
-      padding-left: 1.25rem;
-      color: var(--muted-foreground);
-    }
-
-    .legal-copy :global(a) {
-      text-decoration: underline;
-    }
-  </style>
-</PublicLayout>
+  <h2>Changes</h2>
+  <p>
+    If we change this policy we post the new version here and update the date above. Questions can be sent to
+    {" "}<a href={`mailto:${contact}`}>{contact}</a>.
+  </p>
+</LegalPage>

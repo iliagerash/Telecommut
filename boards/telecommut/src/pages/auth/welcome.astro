@@ -54,6 +54,7 @@ if (Astro.request.method === "POST") {
         <label class="mb-1 block text-sm font-medium" for="name">Your name</label>
         <input id="name" name="name" type="text" value={session.user.name} class="h-11 w-full rounded-xl border bg-background px-3 text-sm" autocomplete="name" />
       </div>
+      <p class="text-xs text-muted-foreground">Employers also accept the <a class="underline" href="/employer-terms">employer terms</a>.</p>
       <button type="submit" class="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90">Continue</button>
     </form>
   </section>

@@ -1,0 +1,63 @@
+---
+/** The shell of the legal pages: title, "last updated" line and the copy styles. */
+import PublicLayout from "@/layouts/PublicLayout.astro";
+import { toAbsoluteUrl } from "@/lib/seo";
+import { LEGAL_UPDATED } from "@/legal";
+
+interface Props {
+  title: string;
+  description: string;
+  path: string;
+  intro?: string;
+}
+
+const { title, description, path, intro } = Astro.props;
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  name: title,
+  url: toAbsoluteUrl(path),
+  description,
+  inLanguage: "en",
+};
+---
+
+<PublicLayout title={title} description={description} canonicalPath={path} robots="noindex,nofollow" noAds jsonLd={jsonLd}>
+  <section class="glass-panel rounded-3xl border p-6 shadow-sm md:p-8">
+    <h1 class="mt-3 text-4xl font-semibold tracking-tight">{title}</h1>
+    <p class="mt-2 text-sm text-muted-foreground">Last updated: {LEGAL_UPDATED}.{intro ? ` ${intro}` : ""}</p>
+  </section>
+
+  <section class="legal-copy glass-panel mt-4 rounded-2xl border p-5 md:p-6">
+    <slot />
+  </section>
+
+  <style>
+    .legal-copy :global(p) {
+      margin-top: 0.75rem;
+      color: var(--muted-foreground);
+      font-size: 0.95rem;
+      line-height: 1.65;
+    }
+    .legal-copy :global(h2) {
+      margin-top: 1.75rem;
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .legal-copy :global(ul) {
+      margin-top: 0.75rem;
+      list-style: disc;
+      padding-left: 1.25rem;
+      color: var(--muted-foreground);
+      font-size: 0.95rem;
+      line-height: 1.65;
+    }
+    .legal-copy :global(li) {
+      margin-top: 0.35rem;
+    }
+    .legal-copy :global(a) {
+      text-decoration: underline;
+    }
+  </style>
+</PublicLayout>
