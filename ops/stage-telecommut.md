@@ -7,7 +7,7 @@ Shell: `export PATH="$HOME/Library/pnpm/bin:$HOME/.nvm/versions/node/v26.14.0/bi
 
 - [x] Root `.env` filled (parser user `telecommut`, keys, `ADMIN_EMAILS`, `CF_*` tokens). Check with `node ops/secrets-put.mjs --dry-run` (every secret says "would be set").
 - [ ] **Google OAuth client** for telecommut.com (redirect URI `https://telecommut.com/auth/google-callback`; the test Worker needs its own `https://telecommut.<account>.workers.dev/auth/google-callback` added) → `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
-- [ ] **Email Service** on the zone for `no-reply@telecommut.com` (sign-in links and the contact form) and Email Routing for `support@telecommut.com`.
+- [x] **Email** (owner, 2026-12-04): sending and receiving are on Cloudflare; `no-reply@telecommut.com` sends the sign-in links, `support@telecommut.com` receives the contact form (no `info@`).
 - [x] **Created 2026-12-04:** R2 bucket `telecommut-files`, queue `cv-parse-telecommut`, D1 `telecommut` (WNAM, schema applied). Still yours: an R2 API token (Object Read & Write on that bucket) → `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (only for the image copy with `rclone`).
 - [x] **Access to the old database:** SSH to the old host works (key login): `--ssh webadmin@178.156.183.172 --app-dir Telecommut/telecommut.com` (the folder is relative to the home directory; no `~`).
 - [ ] A copy of the old images: `rsync -a webadmin@178.156.183.172:Telecommut/telecommut.com/public/images/ ~/telecommut-images/` (candidates ≈ 272 MB, employers ≈ 26 MB), and `brew install rclone`.
