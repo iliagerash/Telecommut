@@ -1,5 +1,5 @@
 /**
- * The one sitemap, /sitemap.xml (as on the other boards): the home page, the job list, the category pages above the threshold,
+ * The one sitemap, /sitemap.xml (as on the other boards): the home page, the category pages above the threshold,
  * the help page and every live job that is fresh and not about to expire. The old /sitemap_core.xml and /categories.xml redirect to it.
  */
 import { and, desc, eq, gt, sql } from "drizzle-orm";
@@ -56,7 +56,6 @@ export async function sitemapXml(): Promise<string> {
   const last = iso(newest[0]?.last);
   const entries: Row[] = [
     { loc: toAbsoluteUrl("/"), lastmod: last },
-    { loc: toAbsoluteUrl("/jobs"), lastmod: last },
     ...cats.map((c) => {
       const slug = (c.slug ?? "").trim() || c.title.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
       return { loc: toAbsoluteUrl(`/categories/${encodeURIComponent(slug)}`), lastmod: iso(c.lastUpdate) };

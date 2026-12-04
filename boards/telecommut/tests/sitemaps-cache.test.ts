@@ -61,7 +61,8 @@ describe("sitemaps", () => {
     expect(xml).toContain("https://telecommut.example/jobs/1<");
     expect(xml).not.toMatch(/jobs\/[234]</);
     expect(xml).toContain("<loc>https://telecommut.example/</loc>");
-    expect(xml).toContain("<loc>https://telecommut.example/jobs</loc>");
+    // the job list is the search page: not in the sitemap
+    expect(xml).not.toContain("<loc>https://telecommut.example/jobs</loc>");
   });
 
   it("lists categories only above the job threshold", async () => {

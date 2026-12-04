@@ -84,7 +84,8 @@ const countryGroupNameById = new Map(countryGroupRows.map((row) => [String(row.i
 adsFor(Astro, items.length > 0);
 const prevPage = pagination.page > 1 ? pagination.page - 1 : null;
 const nextPage = hasNext ? pagination.page + 1 : null;
-const robots = query ? "noindex,nofollow" : "index,follow";
+// The search page, with or without a search: never indexed (without one it only repeats the home page). The links to the jobs may be followed.
+const robots = query ? "noindex,nofollow" : "noindex,follow";
 
 const heading = query ? `Remote jobs for "${query}"` : "Remote Job Search";
 const headingWithCategory = categoryTitle ? `${heading} in ${categoryTitle}` : heading;
