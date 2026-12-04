@@ -1,0 +1,71 @@
+---
+/**
+ * Networks (ASN) of the Bots tab: the networks that send many requests from many IPs, without the requests of
+ * verified crawlers. One row per ASN. Rows carry the icons wired by scripts/admin-bots.ts (logs, challenge, block,
+ * AI prompt); a missing destination (Settings) disables challenge and block, as in the subnet tables.
+ */
+import type { AsnGroup } from '@telecommut/traffic/analyzer.ts';
+import { nf } from '../../../lib/admin/data';
+import { ICON } from './icons';
+
+interface Props {
+  rows: AsnGroup[];
+  /** Destination rule name per WAF action; a missing action disables its icon. */
+  dest: Record<string, string>;
+}
+const { rows, dest } = Astro.props;
+
+const countryTotal = (r: AsnGroup) => r.countries.reduce((a, c) => a + c.n, 0);
+const pct = (n: number, total: number) => `${Math.round((100 * n) / Math.max(1, total))}%`;
+---
+
+{rows.length === 0 ? <p class="muted">No networks over the thresholds.</p> : (
+  <div class="table-scroll">
+    <table class="bots">
+      <thead><tr><th>ASN</th><th class="num">Requests</th><th class="num">IPs</th><th class="num">Unverified</th><th class="num">With Ads</th><th>Country</th><th class="ua-col">Top UA</th></tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr data-asn={r.asn} data-org={r.org}>
+            <td class="wrap">
+              <code class="copy" data-copy={r.asn} title={`Copy ASN ${r.asn}`}>{r.asn}</code>
+              {r.org && <><br /><small class="muted">{r.org}</small></>}
+              <div class="icons">
+                <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="yesterday" title={`Yesterday logs for AS${r.asn}`} set:html={ICON.yesterday} />
+                <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="today" title={`Today logs for AS${r.asn}`} set:html={ICON.today} />
+                <button type="button" class="icon" data-waf="challenge-asn" data-kind="asn" data-value={r.asn} disabled={!dest['challenge-asn']} title={dest['challenge-asn'] ? `Challenge AS${r.asn} → ${dest['challenge-asn']}` : 'Challenge ASN: no destination set (Settings)'} set:html={ICON.challenge} />
+                <button type="button" class="icon" data-waf="block-asn" data-kind="asn" data-value={r.asn} disabled={!dest['block-asn']} title={dest['block-asn'] ? `Block AS${r.asn} → ${dest['block-asn']}` : 'Block ASN: no destination set (Settings)'} set:html={ICON.block} />
+                <button type="button" class="icon" data-ai-asn={r.asn} data-org={r.org} title={`AI analysis prompt for AS${r.asn}`} set:html={ICON.ai} />
+              </div>
+            </td>
+            <td class="num">{nf.format(r.requests)}</td>
+            <td class="num">{nf.format(r.ips)}</td>
+            <td class={`num ${r.unverified > 0 ? 'warn' : ''}`}>{nf.format(r.unverified)}</td>
+            <td class="num">{nf.format(r.withAds)}</td>
+            <td>
+              {r.countries[0] ? (
+                <span class="pop" tabindex="0">{r.countries[0].value || '??'} {pct(r.countries[0].n, countryTotal(r))}
+                  <span class="pop-body">
+                    {r.countries.slice(0, 3).map((c) => <>{c.value || '??'} {pct(c.n, countryTotal(r))}<br /></>)}
+                    {countryTotal(r) - r.countries.slice(0, 3).reduce((a, c) => a + c.n, 0) > 0 && <>Other {pct(countryTotal(r) - r.countries.slice(0, 3).reduce((a, c) => a + c.n, 0), countryTotal(r))}</>}
+                  </span>
+                </span>
+              ) : '—'}
+            </td>
+            <td class="wrap ua-cell">
+              {r.uas[0] ? <span class="ua-text">{r.uas[0].value || '(empty)'}</span> : '—'}
+              {r.uaCount > 1 && <small class="muted"> (+{nf.format(r.uaCount - 1)} more)</small>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+)}
+
+<style>
+  /* The ASN sits flush left, in line with the organisation under it (the admin stylesheet pads <code>). */
+  td > code.copy { padding: 0; background: none; font-size: 1rem; font-weight: 700; color: #b45309; /* the colour of .warn, as the Unverified numbers */ }
+  /* A fixed share of the table, however long the user agent is. */
+  th.ua-col { width: 40%; }
+  td.ua-cell .ua-text { overflow-wrap: anywhere; }
+</style>

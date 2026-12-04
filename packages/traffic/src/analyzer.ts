@@ -136,6 +136,9 @@ export async function suspectsByIp(a: CfAccess, o: AnalyzerOptions, w: Window): 
     .filter((s) => !hidden(o.rules, s));
 }
 
+/** A subnet is listed from this many requests in the window. */
+export const SUBNET_MIN_REQUESTS = 30;
+
 export async function suspectsByPrefix(a: CfAccess, o: AnalyzerOptions, w: Window): Promise<Suspect[]> {
   const rows = await aeQuery<Row>(a, `
     SELECT ${COL.prefix} AS prefix, ${COL.asn} AS asn, ${COL.asOrg} AS org,
@@ -147,7 +150,7 @@ export async function suspectsByPrefix(a: CfAccess, o: AnalyzerOptions, w: Windo
            sum(if(${COL.ads} = 'ads', _sample_interval, 0)) AS with_ads
       FROM ${DATASET} WHERE ${where(o.board, w, ` AND ${COL.prefix} != ''`)}
      GROUP BY prefix, asn, org ORDER BY n DESC LIMIT 300`);
-  const candidates = rows.filter((r) => num(r.n) >= 30 && num(r.ips) >= 3 && !num(r.utm_ref) && num(r.real_user) * 20 < num(r.n) && num(r.named_bot) * 2 < num(r.n));
+  const candidates = rows.filter((r) => num(r.n) >= SUBNET_MIN_REQUESTS && !num(r.utm_ref) && num(r.real_user) * 20 < num(r.n) && num(r.named_bot) * 2 < num(r.n));
   const top = await topOf(a, o.board, w, COL.prefix, COL.country, candidates.map((r) => String(r.prefix)));
   return candidates
     .map((r) => ({ ...r, country: top.get(String(r.prefix)) ?? '' }))
@@ -195,11 +198,14 @@ async function topOf(a: CfAccess, board: string, w: Window, col: string, val: st
 }
 
 /** Crawl stats of job pages per search crawler (JBP §8.2): status mix and the job ids seen (for age buckets). */
+/** Rows jobCrawls asks for at most; a result this long may be cut short. */
+export const JOB_CRAWL_LIMIT = 20000;
+
 export async function jobCrawls(a: CfAccess, board: string, w: Window, bots = ['Googlebot', 'Bingbot']) {
   const rows = await aeQuery<Row>(a, `
     SELECT ${COL.crawler} AS bot, ${COL.path} AS path, ${COL.status} AS status, sum(_sample_interval) AS n FROM ${DATASET}
      WHERE ${where(board, w, ` AND ${COL.pageType} IN ('job', 'expired') AND ${COL.crawler} IN (${inList(bots)}) AND ${COL.verifiedBotCategory} != ''`)}
-     GROUP BY bot, path, status LIMIT 20000`);
+     GROUP BY bot, path, status LIMIT ${JOB_CRAWL_LIMIT}`);
   return rows.map((r) => ({ bot: String(r.bot), path: String(r.path), status: num(r.status), n: num(r.n) }));
 }
 
@@ -263,13 +269,64 @@ export async function botSubnets(a: CfAccess, o: AnalyzerOptions, w: Window, lim
   }));
 }
 
+/** One network (ASN) of the Bots tab: its requests, without the verified crawlers. */
+export interface AsnGroup {
+  asn: string;
+  /** The organisation name seen most often for the ASN (Cloudflare reports several for some). */
+  org: string;
+  requests: number;
+  ips: number;
+  /** Distinct user agents; `uas` lists the most frequent ones. */
+  uaCount: number;
+  /** Requests per country, most frequent first (the Country column and its popover). */
+  countries: Share[];
+  /** Requests with a bot user agent Cloudflare did not verify. */
+  unverified: number;
+  withAds: number;
+  uas: Share[];
+}
+
+/**
+ * Networks that send many requests from many IPs with almost no real users (beacon, account, apply ...), in a window.
+ * Requests of verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots ... Cloudflare's verified bots) are left
+ * out altogether, so a network is judged by the rest of its traffic. One row per ASN, whatever names it is reported under.
+ */
+export async function asnGroups(a: CfAccess, o: AnalyzerOptions, w: Window, limit = 30): Promise<AsnGroup[]> {
+  const notVerified = ` AND (${COL.crawler} = '' OR ${COL.verifiedBotCategory} = '')`;
+  const rows = await aeQuery<Row>(a, `
+    SELECT ${COL.asn} AS asn, sum(_sample_interval) AS n,
+           count(DISTINCT ${COL.ip}) AS ips, count(DISTINCT ${COL.ua}) AS uas,
+           sum(if(${COL.crawler} != '', _sample_interval, 0)) AS unverified,
+           sum(if(${COL.pageType} IN (${inList(REAL_USER_TYPES)}), _sample_interval, 0)) AS real_user,
+           sum(if(${COL.ads} = 'ads', _sample_interval, 0)) AS with_ads
+      FROM ${DATASET} WHERE ${where(o.board, w, ` AND ${COL.asn} != ''${notVerified}`)}
+     GROUP BY asn ORDER BY n DESC LIMIT 300`);
+  const candidates = rows
+    .filter((r) => num(r.n) >= ASN_MIN_REQUESTS && num(r.real_user) * 20 < num(r.n))
+    .filter((r) => !hidden(o.rules, { asn: String(r.asn) }))
+    .slice(0, limit);
+  const keys = candidates.map((r) => String(r.asn));
+  const [orgs, uas, countries] = await Promise.all([
+    shares(a, o.board, w, COL.asn, COL.asOrg, keys, notVerified),
+    shares(a, o.board, w, COL.asn, COL.ua, keys, notVerified),
+    shares(a, o.board, w, COL.asn, COL.country, keys, notVerified),
+  ]);
+  return candidates.map((r) => ({
+    asn: String(r.asn), org: orgs.get(String(r.asn))?.[0]?.value ?? '', requests: num(r.n), ips: num(r.ips), uaCount: num(r.uas), countries: countries.get(String(r.asn)) ?? [],
+    unverified: num(r.unverified), withAds: num(r.with_ads), uas: (uas.get(String(r.asn)) ?? []).slice(0, 20),
+  }));
+}
+
+/** A network is listed from this many requests in the window, from any number of IPs (set by the owner, 2026-12-04). */
+export const ASN_MIN_REQUESTS = 50;
+
 /** Every value of `val` per key among `keys`, with its request count, most frequent first. */
-async function shares(a: CfAccess, board: string, w: Window, col: string, val: string, keys: string[]): Promise<Map<string, Share[]>> {
+async function shares(a: CfAccess, board: string, w: Window, col: string, val: string, keys: string[], extra = ''): Promise<Map<string, Share[]>> {
   const out = new Map<string, Share[]>();
   if (!keys.length) return out;
   const rows = await aeQuery<Row>(a, `
     SELECT ${col} AS k, ${val} AS v, sum(_sample_interval) AS n FROM ${DATASET}
-     WHERE ${where(board, w, ` AND ${col} IN (${inList(keys.slice(0, 200))})`)} GROUP BY k, v ORDER BY n DESC LIMIT 10000`);
+     WHERE ${where(board, w, ` AND ${col} IN (${inList(keys.slice(0, 200))})${extra}`)} GROUP BY k, v ORDER BY n DESC LIMIT 10000`);
   for (const r of rows) {
     const list = out.get(String(r.k)) ?? [];
     list.push({ value: String(r.v), n: num(r.n) });

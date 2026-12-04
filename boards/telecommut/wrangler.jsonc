@@ -42,8 +42,13 @@
     "consumers": [{ "queue": "cv-parse-telecommut", "max_batch_size": 1, "max_retries": 0 }]
   },
 
-  // One row per request for the traffic analyzer (packages/traffic/src/record.ts), read by /admin through the SQL API.
-  "analytics_engine_datasets": [{ "binding": "TRAFFIC", "dataset": "telecommut_traffic" }],
+  // One row per request for the traffic analyzer (packages/traffic/src/record.ts), read by /admin through the SQL API,
+  // and the cookieless beacon's page views and apply clicks (src/pages/b.ts).
+  "analytics_engine_datasets": [
+    { "binding": "APPLY_CLICKS", "dataset": "telecommut_apply_clicks" },
+    { "binding": "PAGEVIEWS", "dataset": "telecommut_pageviews" },
+    { "binding": "TRAFFIC", "dataset": "telecommut_traffic" }
+  ],
 
   // Rate Limiting (per location, per key): sign-in link requests per IP, and page requests per IP
   // for the ad gate's rate cap. namespace_id is unique per Worker.

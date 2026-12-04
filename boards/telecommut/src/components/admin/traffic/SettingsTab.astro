@@ -82,33 +82,37 @@ const when = (t: string) => t.slice(0, 19).replace('T', ' ');
     <>
       <h2>Destinations</h2>
       <p class="muted"><small>Zone <strong>{data.zone}</strong>, shared by every board on it: destinations and snapshots are the same on each board. Changes go to one rule at a time, are checked by re-parsing, and can be rolled back.</small></p>
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>Action</th><th>Writes To</th><th></th></tr></thead>
-          <tbody>
-            {RULE_ACTIONS.map((a) => {
-              const d = data!.dests.find((x) => x.action === a);
-              return (
-                <tr>
-                  <td>{ACTION_LABEL[a]}</td>
-                  <td class="wrap">{d ? <>{d.rule_name || d.rule_id}{d.clause !== null ? ` · set ${d.clause + 1}` : ' · append'}</> : <span class="muted">none (the action is disabled)</span>}</td>
-                  <td>
-                    <form method="post" action={action} class="inline" data-ajax>
-                      <input type="hidden" name="op" value="dest-set" /><input type="hidden" name="action" value={a} />
-                      <select name="target" required>
-                        <option value="">Choose…</option>
+      <form method="post" action={action} data-ajax>
+        <input type="hidden" name="op" value="dest-save" />
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Action</th><th>Writes To</th></tr></thead>
+            <tbody>
+              {RULE_ACTIONS.map((a) => {
+                const d = data!.dests.find((x) => x.action === a);
+                return (
+                  <tr>
+                    <td>{ACTION_LABEL[a]}</td>
+                    <td class="wrap">
+                      <select name={`dest_${a}`}>
+                        <option value="">{d ? 'None (disable the action)' : 'None (the action is disabled)'}</option>
                         {targets(a).map((t) => <option value={t.value} selected={d ? t.value === `${d.rule_id}|${d.clause ?? ''}` : false}>{t.label}</option>)}
                       </select>
-                      <button type="submit">Save</button>
-                    </form>
-                    {d && <form method="post" action={action} class="inline" data-ajax><input type="hidden" name="op" value="dest-del" /><input type="hidden" name="action" value={a} /><button class="secondary" data-confirm="Remove this destination?">Remove</button></form>}
-                  </td>
-                </tr>
-              );
-            })}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p><button type="submit">Save</button></p>
+      </form>
+      <div class="table-scroll">
+        <table>
+          <tbody>
             <tr>
               <td>{ACTION_LABEL['cloud-bots']}</td>
-              <td colspan="2">
+              <td>
                 {!data.listsToken ? <small class="muted">off: CF_LISTS_TOKEN not set</small> : (
                   <form method="post" action={action} class="inline" data-ajax>
                     <span>{data.list ? `${data.list.items.length} items` : '–'}</span>

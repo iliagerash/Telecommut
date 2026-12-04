@@ -6,7 +6,7 @@
  *   - "Bots Last 6 Hours", with its own cards (as JobRadars: new today, recurring, active now).
  * Rows already covered by a zone rule or $cloud_bots are greyed with a badge.
  */
-import { botSubnets, seenTimes, totalRequests, windows, type BotSubnet, type Window } from '@telecommut/traffic/analyzer.ts';
+import { asnGroups, ASN_MIN_REQUESTS, botSubnets, SUBNET_MIN_REQUESTS, seenTimes, totalRequests, windows, type AsnGroup, type BotSubnet, type Window } from '@telecommut/traffic/analyzer.ts';
 import { ipInCidr } from '@telecommut/traffic/classify.ts';
 import type { TrafficRule } from '@telecommut/traffic/gate.ts';
 import { FW_MITIGATED } from '@telecommut/traffic/rollup.ts';
@@ -17,6 +17,7 @@ import { nf } from '@/lib/admin/data';
 import { wafContext, wafMissing } from '@/lib/admin/waf';
 import { boardDb } from '@/lib/admin/db';
 import { country } from '@/lib/site';
+import AsnTable from './AsnTable.astro';
 import BotTable from './BotTable.astro';
 
 const admin = Astro.locals.admin!;
@@ -51,16 +52,20 @@ const [fwY, fw6, fwCards] = await Promise.all([
 let error = '';
 let yesterday: BotSubnet[] = [];
 let last6h: BotSubnet[] = [];
+let asnY: AsnGroup[] = [];
+let asn6: AsnGroup[] = [];
 let requests = 0;
 let seen = new Map<string, { first: string; last: string }>();
 const analyzerP = (async () => {
   if (!access) return;
   try {
     const o = (blockedByIp: Map<string, number>) => ({ board: country.board, homeCountry: country.isoCode, rules, blockedByIp });
-    [yesterday, last6h, requests] = await Promise.all([
+    [yesterday, last6h, requests, asnY, asn6] = await Promise.all([
       botSubnets(access, o(fwY), w.yesterday),
       botSubnets(access, o(fw6), w.last6h),
       totalRequests(access, country.board, w.yesterday),
+      asnGroups(access, o(fwY), w.yesterday),
+      asnGroups(access, o(fw6), w.last6h),
     ]);
     seen = await seenTimes(access, country.board, last6h.map((r) => r.key));
   } catch (err) {
@@ -134,7 +139,12 @@ const activeNow = times.filter((t) => t.last >= hourAgo).length;
     <div class="card"><small>Active Now</small><b>{activeNow}</b></div>
   </div>
   <BotTable rows={last6h} badges={badges} fw={fwFor(last6h, fw6)} dest={dest} lists={lists} />
-  <p class="muted"><small>Suspect subnets: ≥ 30 requests from ≥ 3 IPs of one /24 or /64, no utm_source with a referer, few real-user requests, not mostly a named crawler. Greyed: covered by a WAF rule or $cloud_bots. Select part of a user agent to challenge or block it.</small></p>
+  <h2>Networks Yesterday ({asnY.length})</h2>
+  <AsnTable rows={asnY} dest={dest} />
+  <h2>Networks Last 6 Hours ({asn6.length})</h2>
+  <AsnTable rows={asn6} dest={dest} />
+  <p class="muted"><small>Networks: ≥ {ASN_MIN_REQUESTS} requests from one ASN, from any number of IPs, with almost no real-user requests. Verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots and the rest Cloudflare verifies) are not counted. Unverified: requests with a bot user agent Cloudflare did not verify. Networks with a "good" or "allow-no-ads" rule are left out. Challenge single bots from the subnet tables, not a whole network.</small></p>
+  <p class="muted"><small>Suspect subnets: ≥ {SUBNET_MIN_REQUESTS} requests from one /24 or /64, from any number of IPs, no utm_source with a referer, few real-user requests, not mostly a named crawler. Greyed: covered by a WAF rule or $cloud_bots. Select part of a user agent to challenge or block it.</small></p>
 </section>
 
 <script>

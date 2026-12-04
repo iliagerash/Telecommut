@@ -241,3 +241,21 @@ document.addEventListener('admin:refreshed', updateCloudIcons);
 void poll();
 setInterval(poll, 60_000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && poll());
+
+// --- Popovers ---------------------------------------------------------------------------------------
+// A popover inside a table is cut by the table's scroll wrapper (overflow-x: auto clips vertically too), so it is placed
+// against the viewport when it opens: below the label, above it when there is no room, kept inside the window.
+function placePopover(ev: Event): void {
+  const pop = (ev.target as Element | null)?.closest?.<HTMLElement>('.pop');
+  const body = pop?.querySelector<HTMLElement>(':scope > .pop-body');
+  if (!pop || !body) return;
+  const r = pop.getBoundingClientRect();
+  body.style.position = 'fixed';
+  body.style.right = 'auto';
+  body.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - body.offsetWidth - 8))}px`;
+  // Touching the label (no gap), so the pointer can move into the popover and select text.
+  const fitsBelow = r.bottom + body.offsetHeight <= window.innerHeight - 8;
+  body.style.top = `${fitsBelow || r.top < body.offsetHeight + 8 ? r.bottom : r.top - body.offsetHeight}px`;
+}
+document.addEventListener('mouseover', placePopover);
+document.addEventListener('focusin', placePopover);

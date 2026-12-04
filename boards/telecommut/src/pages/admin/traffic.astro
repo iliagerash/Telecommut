@@ -9,7 +9,7 @@
  * POST: the Settings actions, answered as JSON for scripts/admin.ts.
  */
 import { isIpOrCidr } from '@telecommut/traffic/classify.ts';
-import { ACTION_LABEL, cloudBots, removeDestination, rollback, RULE_ACTIONS, setDestination, type RuleAction } from '@telecommut/traffic/waf/service.ts';
+import { cloudBots, destinations as loadDestinations, rollback, RULE_ACTIONS, saveDestinations, type DestinationChange } from '@telecommut/traffic/waf/service.ts';
 import BotsTab from '@/components/admin/traffic/BotsTab.astro';
 import CrawlersTab from '@/components/admin/traffic/CrawlersTab.astro';
 import SettingsTab from '@/components/admin/traffic/SettingsTab.astro';
@@ -64,21 +64,31 @@ if (Astro.request.method === 'POST') {
       if (r) await logAction(admin, 'traffic_rule_delete', `${r.kind}:${r.value}`.slice(0, 200), { action: r.action });
       invalidateRules();
       note = 'Rule removed.';
-    } else if (op === 'dest-set' || op === 'dest-del' || op === 'list-refresh' || op === 'rollback') {
+    } else if (op === 'dest-save' || op === 'list-refresh' || op === 'rollback') {
       const ctx = await wafContext(admin);
-      if (op === 'dest-set') {
-        const action = String(form.get('action')) as RuleAction;
-        if (!(RULE_ACTIONS as readonly string[]).includes(action)) throw new Error('Bad action.');
-        const [ruleId, clauseRaw] = String(form.get('target')).split('|');
-        if (!ruleId) throw new Error('Choose a rule.');
-        await setDestination(ctx, action, ruleId, clauseRaw === '' || clauseRaw === undefined ? null : Number(clauseRaw));
-        await logAction(admin, 'waf_destination', `${ctx.zone}:${action}`, { rule: ruleId, clause: clauseRaw });
-        note = `Destination for "${ACTION_LABEL[action]}" saved.`;
-      } else if (op === 'dest-del') {
-        const action = String(form.get('action')) as RuleAction;
-        await removeDestination(ctx, action);
-        await logAction(admin, 'waf_destination_remove', `${ctx.zone}:${action}`);
-        note = 'Destination removed.';
+      if (op === 'dest-save') {
+        // One row per action (dest_<action>): "" = none, else "<rule id>|<clause>". Only the rows that differ are written.
+        const current = new Map((await loadDestinations(ctx)).map((d) => [d.action, `${d.rule_id}|${d.clause ?? ''}`]));
+        const changes: DestinationChange[] = [];
+        for (const a of RULE_ACTIONS) {
+          const raw = form.get(`dest_${a}`);
+          if (raw === null) continue;
+          const target = String(raw);
+          if (target === (current.get(a) ?? '')) continue;
+          if (target === '') {
+            changes.push({ action: a, ruleId: null, clause: null });
+            continue;
+          }
+          const [ruleId, clauseRaw] = target.split('|');
+          if (!ruleId) throw new Error('Bad destination.');
+          changes.push({ action: a, ruleId, clause: clauseRaw === '' || clauseRaw === undefined ? null : Number(clauseRaw) });
+        }
+        const r = await saveDestinations(ctx, changes);
+        for (const c of changes) {
+          if (c.ruleId === null) await logAction(admin, 'waf_destination_remove', `${ctx.zone}:${c.action}`);
+          else await logAction(admin, 'waf_destination', `${ctx.zone}:${c.action}`, { rule: c.ruleId, clause: c.clause });
+        }
+        note = changes.length === 0 ? 'No destination changed.' : `${r.saved + r.removed} destination${r.saved + r.removed === 1 ? '' : 's'} saved${r.removed ? ` (${r.removed} removed)` : ''}.`;
       } else if (op === 'list-refresh') {
         const r = await cloudBots(ctx, true);
         await logAction(admin, 'waf_list_refresh', `${ctx.accountId}:${ctx.listName}`, { items: r.items.length });

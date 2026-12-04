@@ -468,9 +468,9 @@ const jsonLd = detail && canViewDetail && !canViewPendingAsOwner
           <h2 class="text-2xl font-semibold tracking-tight">How to apply</h2>
           {
             isAuthenticated ? (
-              <p class="mt-3 text-sm text-muted-foreground [&_a]:text-blue-600 [&_a]:underline" set:html={applyHtml} />
+              <p class="mt-3 text-sm text-muted-foreground [&_a]:text-blue-600 [&_a]:underline" data-apply-box data-apply-kind="apply" data-job-id={String(parsedId)} set:html={applyHtml} />
             ) : (
-              <p class="mt-3 text-sm text-red-700">
+              <p class="mt-3 text-sm text-red-700" data-apply-box data-apply-kind="wall" data-job-id={String(parsedId)}>
                 To apply for this job you need to <a class="text-blue-600 underline" href="/auth/login">login</a>. If you don&apos;t have an account yet, please{" "}
                 <a class="text-blue-600 underline" href="/auth/login">register</a>.
               </p>

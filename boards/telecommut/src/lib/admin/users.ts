@@ -34,7 +34,7 @@ export async function listUsers(q: string, type: UserType, limit: number, offset
         `SELECT u.id, u.email, u.name, u.role, u.company_name, u.created_at, u.last_login_at, u.banned_at, u.google_sub,
                 (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id) AS jobs,
                 (SELECT COUNT(*) FROM resumes r WHERE r.user_id = u.id) AS resumes
-           FROM auth_users u WHERE ${where} ORDER BY u.id DESC LIMIT ? OFFSET ?`,
+           FROM auth_users u WHERE ${where} ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`,
       )
       .bind(q, like, like, like, limit, offset),
     db.prepare(`SELECT COUNT(*) AS n FROM auth_users u WHERE ${where}`).bind(q, like, like, like),

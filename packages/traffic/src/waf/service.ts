@@ -136,25 +136,65 @@ export async function destinations(ctx: WafContext): Promise<Destination[]> {
   return results;
 }
 
-export async function setDestination(ctx: WafContext, action: RuleAction, ruleId: string, clause: number | null): Promise<void> {
-  const { rulesetId, rules } = await zoneRules(ctx, true);
+/** The checks of a destination: the rule exists, the tool can edit it, and a clause is a zone-wide set of the action's kind. */
+function checkDestination(rules: Awaited<ReturnType<typeof zoneRules>>['rules'], action: RuleAction, ruleId: string, clause: number | null) {
   const rule = rules.find((r) => r.id === ruleId);
-  if (!rule || !rulesetId) throw new Error('no such rule in the zone');
+  if (!rule) throw new Error('no such rule in the zone');
   if (rule.analysis.class === 'complex') throw new Error('that rule is not an OR-list the tool can edit');
-  const fam = familyOf(action);
   if (clause !== null) {
     const c = rule.analysis.clauses[clause];
-    const want = fam === 'ip' ? 'ip-set' : 'asn-set';
+    const want = familyOf(action) === 'ip' ? 'ip-set' : 'asn-set';
     if (!c || c.kind !== want || c.host) throw new Error(`clause ${clause + 1} is not a zone-wide ${want}`);
   }
-  await ctx.db
-    .prepare(
-      `INSERT INTO waf_destinations (zone, action, ruleset_id, rule_id, rule_name, clause, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  return rule;
+}
+
+const SET_DESTINATION = `INSERT INTO waf_destinations (zone, action, ruleset_id, rule_id, rule_name, clause, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (zone, action) DO UPDATE SET ruleset_id = excluded.ruleset_id, rule_id = excluded.rule_id, rule_name = excluded.rule_name,
-         clause = excluded.clause, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-    )
-    .bind(ctx.zone, action, rulesetId, ruleId, rule.description ?? '', clause, ctx.actor, iso())
-    .run();
+         clause = excluded.clause, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
+
+export async function setDestination(ctx: WafContext, action: RuleAction, ruleId: string, clause: number | null): Promise<void> {
+  const { rulesetId, rules } = await zoneRules(ctx, true);
+  if (!rulesetId) throw new Error('no such rule in the zone');
+  const rule = checkDestination(rules, action, ruleId, clause);
+  await ctx.db.prepare(SET_DESTINATION).bind(ctx.zone, action, rulesetId, ruleId, rule.description ?? '', clause, ctx.actor, iso()).run();
+}
+
+/** One row of the Destinations form: `ruleId` null removes the action's destination. */
+export interface DestinationChange {
+  action: RuleAction;
+  ruleId: string | null;
+  clause: number | null;
+}
+
+/**
+ * Saves several destinations at once (the Destinations form's single Save). Every change is checked against the zone's
+ * rules first and nothing is written unless all pass; the writes are one batch. Only the tool's own table changes.
+ */
+export async function saveDestinations(ctx: WafContext, changes: DestinationChange[]): Promise<{ saved: number; removed: number }> {
+  if (changes.length === 0) return { saved: 0, removed: 0 };
+  const { rulesetId, rules } = changes.some((c) => c.ruleId) ? await zoneRules(ctx, true) : { rulesetId: null, rules: [] };
+  const statements: D1PreparedStatement[] = [];
+  let saved = 0;
+  let removed = 0;
+  for (const c of changes) {
+    if (c.ruleId === null) {
+      statements.push(ctx.db.prepare('DELETE FROM waf_destinations WHERE zone = ? AND action = ?').bind(ctx.zone, c.action));
+      removed++;
+      continue;
+    }
+    if (!rulesetId) throw new Error('no such rule in the zone');
+    let rule;
+    try {
+      rule = checkDestination(rules, c.action, c.ruleId, c.clause);
+    } catch (err) {
+      throw new Error(`${c.action}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    statements.push(ctx.db.prepare(SET_DESTINATION).bind(ctx.zone, c.action, rulesetId, c.ruleId, rule.description ?? '', c.clause, ctx.actor, iso()));
+    saved++;
+  }
+  await ctx.db.batch(statements);
+  return { saved, removed };
 }
 
 export async function removeDestination(ctx: WafContext, action: RuleAction): Promise<void> {
