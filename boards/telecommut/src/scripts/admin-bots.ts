@@ -169,9 +169,9 @@ async function revertAction(btn: HTMLButtonElement) {
   }
   const body = document.createElement('div');
   body.innerHTML = `<p>Take <strong>${esc(value)}</strong> out of:</p>` + cands.map((c) => `
-    <label style="display:flex;align-items:center;gap:0.6rem;margin:0.5rem 0;"><input type="checkbox" name="ref" value="${esc(c.ref)}" checked style="margin:0;flex:none;width:1.1rem;height:1.1rem;" />
+    <label style="display:flex;align-items:center;gap:0.6rem;margin:0.5rem 0;"><input type="checkbox" name="ref" value="${esc(c.ref)}" checked style="margin:0;padding:0;flex:none;width:1.1rem;height:1.1rem;" />
       <span>${esc(c.label)} <small class="muted">· ${c.source === 'list' ? 'list item' : 'rule'}${c.tool ? '' : ' · set before the tool'}</small></span></label>`).join('') +
-    `<p class="muted"><small>It changes the zone's WAF for every host. The rule's expression before is kept on the Settings tab (Roll Back).</small></p>`;
+    `<p class="muted" style="margin-top:1rem;"><small>It changes the zone's WAF for every host. The rule's expression before is kept on the Settings tab (Roll Back).</small></p>`;
   openDialog(`${answer.label ?? 'WAF'}: take it out`, body, [
     { label: 'Cancel', secondary: true },
     {
