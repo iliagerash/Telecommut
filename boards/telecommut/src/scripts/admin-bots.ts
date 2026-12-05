@@ -100,7 +100,8 @@ function itemsTable(p: Preview): string {
 
 /** Greys the rows an applied action covers, with a badge, until the next reload. */
 function markCovered(req: WafRequest, label: string) {
-  const rows = document.querySelectorAll<HTMLTableRowElement>('#bots tr[data-subnet]');
+  // Subnet rows, and for an ASN rule the network rows (data-asn only) too.
+  const rows = document.querySelectorAll<HTMLTableRowElement>(req.kind === 'asn' ? '#bots tr[data-asn]' : '#bots tr[data-subnet]');
   const values = new Set(req.values?.length ? req.values : [req.value]);
   rows.forEach((tr) => {
     const hit = req.kind === 'asn' ? tr.dataset.asn === req.value : req.kind === 'ua' ? false : values.has(tr.dataset.subnet ?? '');

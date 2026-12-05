@@ -96,6 +96,9 @@ const [, cov] = await Promise.all([analyzerP, wafP]);
 
 const badges: Record<string, Badge[]> = {};
 if (cov) for (const r of [...yesterday, ...last6h]) badges[r.key] ??= [...cov.forPrefix(r.key), ...(/^\d+$/.test(r.asn) ? cov.forAsn(r.asn) : [])];
+// The networks' own coverage: an ASN rule (challenge or block) set here or from a subnet row.
+const asnBadges: Record<string, Badge[]> = {};
+if (cov) for (const r of [...asnY, ...asn6]) if (/^\d+$/.test(r.asn)) asnBadges[r.asn] ??= cov.forAsn(r.asn);
 const fwFor = (rows: BotSubnet[], byIp: Map<string, number>) => {
   const out: Record<string, number> = {};
   for (const r of rows) {
@@ -140,9 +143,9 @@ const activeNow = times.filter((t) => t.last >= hourAgo).length;
   </div>
   <BotTable rows={last6h} badges={badges} fw={fwFor(last6h, fw6)} dest={dest} lists={lists} />
   <h2>Networks Yesterday ({asnY.length})</h2>
-  <AsnTable rows={asnY} dest={dest} />
+  <AsnTable rows={asnY} badges={asnBadges} dest={dest} />
   <h2>Networks Last 6 Hours ({asn6.length})</h2>
-  <AsnTable rows={asn6} dest={dest} />
+  <AsnTable rows={asn6} badges={asnBadges} dest={dest} />
   <p class="muted"><small>Networks: ≥ {ASN_MIN_REQUESTS} requests from one ASN, from any number of IPs, with almost no real-user requests. Verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots and the rest Cloudflare verifies) are not counted. Unverified: requests with a bot user agent Cloudflare did not verify. Networks with a "good" or "allow-no-ads" rule are left out. Challenge single bots from the subnet tables, not a whole network.</small></p>
   <p class="muted"><small>Suspect subnets: ≥ {SUBNET_MIN_REQUESTS} requests from one /24 or /64, from any number of IPs, no utm_source with a referer, few real-user requests, not mostly a named crawler. Greyed: covered by a WAF rule or $cloud_bots. Select part of a user agent to challenge or block it.</small></p>
 </section>
