@@ -8,7 +8,7 @@ const rules = [
 ];
 function ctx() {
   const log = [];
-  const stmt = (sql) => ({ bind: (...args) => ({ sql, args }) });
+  const stmt = (sql) => ({ bind: (...args) => ({ sql, args, first: async () => null, run: async () => ({ meta: { changes: 1 } }) }) });
   return {
     log,
     db: { prepare: stmt, batch: async (list) => (log.push(...list), list.map(() => ({ meta: { changes: 1 } }))) },
