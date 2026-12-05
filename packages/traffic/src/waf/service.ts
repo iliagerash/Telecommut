@@ -14,7 +14,7 @@
  *   - a snapshot (before/after) is stored before every write.
  */
 import {
-  addListItems, customRules, deleteListItems, findList, listItems, patchRuleExpression, waitForOperation, type CfRule, type ListItem,
+  addListItems, customRules, deleteListItems, findList, listItems, patchRuleExpression, searchListItems, waitForOperation, type CfRule, type CfRuleset, type ListItem,
 } from './api.ts';
 import { addToSet, analyze, appendClause, clauseText, MAX_EXPRESSION, removeClause, removeFromSet, type Analysis } from './expr.ts';
 import { CidrSet } from './match.ts';
@@ -55,7 +55,7 @@ export interface ZoneRule extends CfRule {
   analysis: Analysis;
 }
 
-const ruleCache = new Map<string, { at: number; rulesetId: string | null; rules: ZoneRule[] }>();
+const ruleCache = new Map<string, { at: number; rulesetId: string | null; rules: ZoneRule[]; fetchedAt: string | null }>();
 /** $cloud_bots: the D1 copy (waf_list_cache), held for a minute per isolate. */
 const listCache = new Map<string, CloudBots & { at: number }>();
 
@@ -66,13 +66,56 @@ export interface CloudBots {
   fetchedAt: string | null;
 }
 
-export async function zoneRules(ctx: WafContext, fresh = false): Promise<{ rulesetId: string | null; rules: ZoneRule[] }> {
+/** The D1 copy of the zone's custom rules sits in waf_list_cache under this name (list_id holds the ruleset id). */
+const rulesKey = (ctx: WafContext) => `zone-rules:${ctx.zone}`;
+
+/**
+ * The zone's custom rules. Always read from the D1 copy; only changes go to Cloudflare. The copy is refreshed
+ * by the 6-hourly cron, by "Sync Rules" on the Bots tab (`fresh`: reads the API and replaces the copy) and by
+ * every change the tool makes. A rule edited in the Cloudflare dashboard shows after the next sync.
+ */
+export async function zoneRules(ctx: WafContext, fresh = false): Promise<{ rulesetId: string | null; rules: ZoneRule[]; fetchedAt: string | null }> {
   const hit = ruleCache.get(ctx.zone);
-  if (!fresh && hit && Date.now() - hit.at < 180_000) return hit;
+  if (!fresh && hit && Date.now() - hit.at < 60_000) return hit;
+  if (!fresh) {
+    const row = await ctx.db
+      .prepare('SELECT list_id, items, fetched_at FROM waf_list_cache WHERE account_id = ? AND list_name = ?')
+      .bind(ctx.accountId, rulesKey(ctx))
+      .first<{ list_id: string | null; items: string; fetched_at: string }>()
+      .catch(() => null);
+    if (row) return rememberRules(ctx, row.list_id, JSON.parse(row.items) as CfRule[], row.fetched_at);
+  }
   const rs = await customRules(ctx.wafToken, ctx.zoneId);
-  const value = { at: Date.now(), rulesetId: rs?.id ?? null, rules: (rs?.rules ?? []).map((r) => ({ ...r, analysis: analyze(r.expression) })) };
+  return storeRules(ctx, rs?.id ?? null, rs?.rules ?? []);
+}
+
+function rememberRules(ctx: WafContext, rulesetId: string | null, rules: CfRule[], fetchedAt: string) {
+  const value = { at: Date.now(), rulesetId, rules: rules.map((r) => ({ ...r, analysis: analyze(r.expression) })), fetchedAt };
   ruleCache.set(ctx.zone, value);
   return value;
+}
+
+/** Saves the rules copy (after a read from the API, or after a change the tool made: Cloudflare answers a rule change with the ruleset). */
+async function storeRules(ctx: WafContext, rulesetId: string | null, rules: CfRule[]) {
+  const fetchedAt = iso();
+  await ctx.db
+    .prepare(
+      `INSERT INTO waf_list_cache (account_id, list_name, list_id, items, fetched_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (account_id, list_name) DO UPDATE SET list_id = excluded.list_id, items = excluded.items, fetched_at = excluded.fetched_at`,
+    )
+    .bind(ctx.accountId, rulesKey(ctx), rulesetId, JSON.stringify(rules), fetchedAt)
+    .run()
+    .catch((err) => console.error('waf rules copy write failed', err));
+  return rememberRules(ctx, rulesetId, rules, fetchedAt);
+}
+
+/** After a rule change: the copy takes the ruleset the API answered with; without one, the next read goes to the API. */
+async function afterRuleChange(ctx: WafContext, rs: CfRuleset | undefined) {
+  if (rs && Array.isArray(rs.rules) && rs.id) await storeRules(ctx, rs.id, rs.rules);
+  else {
+    ruleCache.delete(ctx.zone);
+    await ctx.db.prepare('DELETE FROM waf_list_cache WHERE account_id = ? AND list_name = ?').bind(ctx.accountId, rulesKey(ctx)).run().catch(() => null);
+  }
 }
 
 /**
@@ -127,6 +170,25 @@ export async function refreshCloudBots(ctx: WafContext, maxAgeMs: number): Promi
   return `re-read: ${r.items.length} items`;
 }
 
+/** The cron's rules step: re-reads the zone's rules when the copy is older than `maxAgeMs`. */
+export async function refreshZoneRules(ctx: WafContext, maxAgeMs: number): Promise<string> {
+  const now = await zoneRules(ctx);
+  const age = now.fetchedAt ? Date.now() - Date.parse(now.fetchedAt) : Infinity;
+  if (age < maxAgeMs) return `fresh (${Math.round(age / 60_000)} min old)`;
+  const r = await zoneRules(ctx, true);
+  return `re-read: ${r.rules.length} rules`;
+}
+
+/** "Sync Rules": the zone's rules re-read from the API into the copy. */
+export async function syncRules(ctx: WafContext): Promise<{ rules: number }> {
+  return { rules: (await zoneRules(ctx, true)).rules.length };
+}
+
+/** "Sync $cloud_bots": the list re-read from the API into the copy. */
+export async function syncCloudBots(ctx: WafContext): Promise<{ items: number }> {
+  return { items: (await cloudBots(ctx, true)).items.length };
+}
+
 export interface Destination {
   zone: string; action: RuleAction; ruleset_id: string; rule_id: string; rule_name: string; clause: number | null; updated_by: string; updated_at: string;
 }
@@ -154,7 +216,7 @@ const SET_DESTINATION = `INSERT INTO waf_destinations (zone, action, ruleset_id,
          clause = excluded.clause, updated_by = excluded.updated_by, updated_at = excluded.updated_at`;
 
 export async function setDestination(ctx: WafContext, action: RuleAction, ruleId: string, clause: number | null): Promise<void> {
-  const { rulesetId, rules } = await zoneRules(ctx, true);
+  const { rulesetId, rules } = await zoneRules(ctx);
   if (!rulesetId) throw new Error('no such rule in the zone');
   const rule = checkDestination(rules, action, ruleId, clause);
   await ctx.db.prepare(SET_DESTINATION).bind(ctx.zone, action, rulesetId, ruleId, rule.description ?? '', clause, ctx.actor, iso()).run();
@@ -173,7 +235,7 @@ export interface DestinationChange {
  */
 export async function saveDestinations(ctx: WafContext, changes: DestinationChange[]): Promise<{ saved: number; removed: number }> {
   if (changes.length === 0) return { saved: 0, removed: 0 };
-  const { rulesetId, rules } = changes.some((c) => c.ruleId) ? await zoneRules(ctx, true) : { rulesetId: null, rules: [] };
+  const { rulesetId, rules } = changes.some((c) => c.ruleId) ? await zoneRules(ctx) : { rulesetId: null, rules: [] };
   const statements: D1PreparedStatement[] = [];
   let saved = 0;
   let removed = 0;
@@ -241,6 +303,27 @@ export interface Badge {
   entry?: Pick<Entry, 'id' | 'actor' | 'board' | 'created_at' | 'expires_at' | 'action' | 'destination'>;
   /** No entry row: it was in the rules or the list before the tool. */
   legacy: boolean;
+  /** What is covered, as written: the range, ASN or UA text of the rule, or the list item's address. */
+  value: string;
+  /** The rule's id, or the list item's id. */
+  ref: string;
+  fam: 'ip' | 'asn' | 'ua';
+  /** The rule's Cloudflare action ("block", "managed_challenge"), for rule badges. */
+  ruleAction?: string;
+}
+
+const CHALLENGES = new Set(['managed_challenge', 'challenge', 'js_challenge']);
+
+/**
+ * Whether this badge is the coverage the action's icon stands for, on exactly this value: a rule of the
+ * action's kind naming the value, or (for $cloud_bots) the list item. Wider ranges and the subnets
+ * inside a range don't count: only an exact entry can be taken out.
+ */
+export function coversAction(b: Badge, action: WafAction, value: string): boolean {
+  if (b.partly || b.value.toLowerCase() !== value.toLowerCase()) return false;
+  if (action === 'cloud-bots') return b.source === 'list';
+  if (b.source !== 'rule' || b.fam !== familyOf(action)) return false;
+  return action.startsWith('block') ? b.ruleAction === 'block' : CHALLENGES.has(b.ruleAction ?? '');
 }
 
 export interface Coverage {
@@ -284,10 +367,11 @@ export async function coverage(ctx: WafContext): Promise<Coverage> {
 
   const byValue = new Map(active.map((e) => [`${e.kind === 'cidr' ? 'ip' : e.kind}:${e.value.toLowerCase()}`, e]));
   const badge = (raw: string, fam: 'ip' | 'asn' | 'ua', partly = false): Badge => {
-    const [source, , label, value] = raw.split('\u0000');
+    const [source, ref, label, value] = raw.split('\u0000');
     const e = byValue.get(`${fam}:${(value ?? '').toLowerCase()}`);
     return {
-      label, source: source as 'rule' | 'list', partly,
+      label, source: source as 'rule' | 'list', partly, value: value ?? '', ref: ref ?? '', fam,
+      ruleAction: source === 'rule' ? label.split(' · ')[0] : undefined,
       entry: e ? { id: e.id, actor: e.actor, board: e.board, created_at: e.created_at, expires_at: e.expires_at, action: e.action, destination: e.destination } : undefined,
       legacy: !e,
     };
@@ -367,7 +451,7 @@ export async function act(ctx: WafContext, input: ActInput): Promise<ActResult> 
 
   const dest = (await destinations(ctx)).find((d) => d.action === input.action);
   if (!dest) return { ok: false, detail: `${ACTION_LABEL[input.action]} has no destination yet: set one on /admin/waf` };
-  const { rulesetId, rules } = await zoneRules(ctx, true);
+  const { rulesetId, rules } = await zoneRules(ctx);
   const rule = rules.find((r) => r.id === dest.rule_id);
   if (!rule || !rulesetId) return { ok: false, detail: `the destination rule ${dest.rule_name || dest.rule_id} no longer exists` };
   if (input.expect !== undefined && input.expect !== ruleStamp(rule)) return { ok: false, detail: 'the rule changed since the preview (edited elsewhere?): look again before applying' };
@@ -391,7 +475,7 @@ export async function act(ctx: WafContext, input: ActInput): Promise<ActResult> 
     .prepare("INSERT INTO waf_snapshots (zone, target, ruleset_id, rule_id, rule_name, before, after, summary, actor, board, created_at) VALUES (?, 'rule', ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
     .bind(ctx.zone, rulesetId, rule.id, rule.description ?? '', rule.expression, edit.expression, `${input.action} ${value}: ${edit.summary}`, ctx.actor, ctx.board, now)
     .first<{ id: number }>();
-  await patchRuleExpression(ctx.wafToken, ctx.zoneId, rulesetId, rule, edit.expression);
+  await afterRuleChange(ctx, await patchRuleExpression(ctx.wafToken, ctx.zoneId, rulesetId, rule, edit.expression));
   const entry = await ctx.db
     .prepare(
       `INSERT INTO waf_entries (zone, value, kind, action, destination, ruleset_id, rule_id, actor, board, reason, expires_at, status, created_at, updated_at, snapshot_id)
@@ -400,7 +484,6 @@ export async function act(ctx: WafContext, input: ActInput): Promise<ActResult> 
     .bind(ctx.zone, value, input.kind, input.action, rule.description || rule.id, rulesetId, rule.id, ctx.actor, ctx.board, input.reason || null, input.expiresAt || null, now, now, snap?.id ?? null)
     .first<{ id: number }>();
   if (snap && entry) await ctx.db.prepare('UPDATE waf_snapshots SET entry_id = ? WHERE id = ?').bind(entry.id, snap.id).run();
-  ruleCache.delete(ctx.zone);
   return { ok: true, detail: `${edit.summary} in "${preview.ruleName}"`, preview, entryId: entry?.id };
 }
 
@@ -410,7 +493,8 @@ export async function act(ctx: WafContext, input: ActInput): Promise<ActResult> 
  */
 async function actOnList(ctx: WafContext, input: ActInput, cov: Coverage): Promise<ActResult> {
   if (!ctx.listsToken) return { ok: false, detail: 'CF_LISTS_TOKEN is not set: the $cloud_bots action is off' };
-  const list = await cloudBots(ctx, true);
+  // The D1 copy (the cron re-reads it): a full read of the list takes about 5 s, and the add needs only its size and id.
+  const list = await cloudBots(ctx);
   if (!list.listId) return { ok: false, detail: `the account has no list named ${ctx.listName}` };
   const listId = list.listId;
   const comment = (input.comment ?? '').replace(/[^\p{L}\p{N} .,&()'-]/gu, '').slice(0, 100);
@@ -442,8 +526,16 @@ async function actOnList(ctx: WafContext, input: ActInput, cov: Coverage): Promi
   const op = await addListItems(ctx.listsToken, ctx.accountId, listId, toAdd.map((ip) => ({ ip, ...(comment ? { comment } : {}) })));
   const status = await waitForOperation(ctx.listsToken, ctx.accountId, op, 60_000);
   if (status !== 'completed') return { ok: false, detail: `the list operation ${status}` };
-  const fresh = (await cloudBots(ctx, true)).items;
-  const idOf = new Map(fresh.map((i) => [i.ip, i.id]));
+  // The new items' ids: a search per value (about 0.6 s, in parallel) for a few; a full read for a big batch.
+  let idOf: Map<string, string>;
+  if (toAdd.length <= 10) {
+    const found = (await Promise.all(toAdd.map((v) => searchListItems(ctx.listsToken!, ctx.accountId, listId, v).catch(() => [])))).flat();
+    idOf = new Map(found.map((i) => [i.ip, i.id]));
+    if (toAdd.every((v) => idOf.has(v))) {
+      const known = new Set(list.items.map((i) => i.id));
+      await storeCloudBots(ctx, listId, [...list.items, ...found.filter((i, n) => !known.has(i.id) && found.findIndex((f) => f.id === i.id) === n).map(({ id, ip, comment }) => ({ id, ip, comment }))]);
+    } else idOf = new Map((await cloudBots(ctx, true)).items.map((i) => [i.ip, i.id]));
+  } else idOf = new Map((await cloudBots(ctx, true)).items.map((i) => [i.ip, i.id]));
   const now = iso();
   const snap = await ctx.db
     .prepare("INSERT INTO waf_snapshots (zone, target, ruleset_id, rule_id, rule_name, before, after, summary, actor, board, created_at) VALUES (?, 'list', '', ?, ?, '', ?, ?, ?, ?, ?) RETURNING id")
@@ -480,7 +572,7 @@ export async function revert(ctx: WafContext, entryId: number, status: 'reverted
     await storeCloudBots(ctx, list.listId, list.items.filter((i) => i.id !== id));
     return done(`removed ${e.value} from $${ctx.listName}`);
   }
-  const { rulesetId, rules } = await zoneRules(ctx, true);
+  const { rulesetId, rules } = await zoneRules(ctx);
   const rule = rules.find((r) => r.id === e.rule_id);
   if (!rule || !rulesetId) return done('the rule no longer exists');
   const fam = e.kind === 'cidr' ? 'ip' : e.kind;
@@ -497,8 +589,7 @@ export async function revert(ctx: WafContext, entryId: number, status: 'reverted
     .prepare('INSERT INTO waf_snapshots (zone, ruleset_id, rule_id, rule_name, before, after, summary, entry_id, actor, board, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(ctx.zone, rulesetId, rule.id, rule.description ?? '', rule.expression, edit.expression, `${status} ${e.value}: ${edit.summary}`, e.id, ctx.actor, ctx.board, iso())
     .run();
-  await patchRuleExpression(ctx.wafToken, ctx.zoneId, rulesetId, rule, edit.expression);
-  ruleCache.delete(ctx.zone);
+  await afterRuleChange(ctx, await patchRuleExpression(ctx.wafToken, ctx.zoneId, rulesetId, rule, edit.expression));
   return done(`${edit.summary} in "${rule.description || rule.id}"`);
 }
 
@@ -536,19 +627,92 @@ export async function rollback(ctx: WafContext, snapshotId: number): Promise<Act
     ]);
     return { ok: true, detail: `removed ${ids.length} item${ids.length === 1 ? '' : 's'} of #${s.id} from ${s.rule_name}${es.length > ids.length ? ` (${es.length - ids.length} were already gone)` : ''}` };
   }
-  const { rulesetId, rules } = await zoneRules(ctx, true);
+  const { rulesetId, rules } = await zoneRules(ctx);
   const rule = rules.find((r) => r.id === s.rule_id);
   if (!rule || !rulesetId) return { ok: false, detail: 'the rule no longer exists' };
   if (rule.expression !== s.after) return { ok: false, detail: 'the rule changed after this snapshot: roll back the later changes first, or edit by hand' };
-  await patchRuleExpression(ctx.wafToken, ctx.zoneId, rulesetId, rule, s.before);
+  const patched = await patchRuleExpression(ctx.wafToken, ctx.zoneId, rulesetId, rule, s.before);
   await ctx.db.batch([
     ctx.db.prepare('UPDATE waf_snapshots SET rolled_back_at = ? WHERE id = ?').bind(now, s.id),
     ctx.db.prepare("INSERT INTO waf_snapshots (zone, target, ruleset_id, rule_id, rule_name, before, after, summary, actor, board, created_at) VALUES (?, 'rule', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(ctx.zone, rulesetId, rule.id, rule.description ?? '', s.after, s.before, `rollback of #${s.id}`, ctx.actor, ctx.board, now),
     ...revertEntries,
   ]);
-  ruleCache.delete(ctx.zone);
+  await afterRuleChange(ctx, patched);
   return { ok: true, detail: `"${rule.description || rule.id}" is back to its expression before #${s.id}` };
+}
+
+export interface RemovalCandidate {
+  ref: string;
+  source: 'rule' | 'list';
+  label: string;
+  value: string;
+  /** Added by this tool (an entry row exists); false: it was in the rule or list before. */
+  tool: boolean;
+}
+
+/** What the action's icon covers on exactly this value: the rules and list items it can be taken out of. */
+export async function removalCandidates(ctx: WafContext, action: WafAction, value: string): Promise<RemovalCandidate[]> {
+  const cov = await coverage(ctx);
+  const badges = familyOf(action) === 'asn' ? cov.forAsn(value) : value.includes('/') ? cov.forPrefix(value) : cov.forIp(value);
+  return badges.filter((b) => coversAction(b, action, value)).map((b) => ({ ref: b.ref, source: b.source, label: b.label, value: b.value, tool: !b.legacy }));
+}
+
+/**
+ * Takes the value out of the rules and list items chosen (`refs`; all when absent): the value leaves its
+ * set in the rule (or its clause goes), or the list item is deleted. The tool's own entry rows are closed.
+ */
+export async function removeCoverage(ctx: WafContext, input: { action: WafAction; value: string; refs?: string[] }): Promise<{ ok: boolean; detail: string; removed: string[] }> {
+  const all = await removalCandidates(ctx, input.action, input.value);
+  const picked = all.filter((c) => !input.refs || input.refs.includes(c.ref));
+  if (!picked.length) return { ok: false, detail: all.length ? 'nothing chosen' : `${input.value} is no longer covered by this action (synced?)`, removed: [] };
+  const removed: string[] = [];
+  const notes: string[] = [];
+  for (const c of picked) {
+    if (c.source === 'list') {
+      if (!ctx.listsToken) return { ok: false, detail: 'CF_LISTS_TOKEN is not set', removed };
+      const list = await cloudBots(ctx);
+      if (!list.listId) return { ok: false, detail: `the account has no list named ${ctx.listName}`, removed };
+      const op = await deleteListItems(ctx.listsToken, ctx.accountId, list.listId, [c.ref]);
+      const st = await waitForOperation(ctx.listsToken, ctx.accountId, op, 30_000);
+      if (st !== 'completed') return { ok: false, detail: `the list operation ${st}`, removed };
+      await storeCloudBots(ctx, list.listId, list.items.filter((i) => i.id !== c.ref));
+      notes.push(`took ${c.value} out of $${ctx.listName}`);
+    } else {
+      const { rulesetId, rules } = await zoneRules(ctx);
+      const rule = rules.find((r) => r.id === c.ref);
+      if (!rule || !rulesetId) {
+        notes.push(`the rule of ${c.value} no longer exists`);
+        continue;
+      }
+      const fam = familyOf(input.action);
+      const idx = rule.analysis.clauses.findIndex((x) => x.values.includes(c.value) && !x.host && (fam === 'ip' ? x.kind.startsWith('ip') : x.kind.startsWith('asn')));
+      if (idx < 0) {
+        notes.push(`${c.value} was no longer in "${rule.description || rule.id}"`);
+        continue;
+      }
+      const clause = rule.analysis.clauses[idx];
+      let edit;
+      try {
+        edit = clause.kind === 'ip-set' || clause.kind === 'asn-set' ? removeFromSet(rule.expression, idx, c.value) : removeClause(rule.expression, idx);
+      } catch (err) {
+        return { ok: false, detail: `edit refused: ${err instanceof Error ? err.message : String(err)}`, removed };
+      }
+      await ctx.db
+        .prepare('INSERT INTO waf_snapshots (zone, ruleset_id, rule_id, rule_name, before, after, summary, actor, board, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(ctx.zone, rulesetId, rule.id, rule.description ?? '', rule.expression, edit.expression, `reverted ${c.value}: ${edit.summary}`, ctx.actor, ctx.board, iso())
+        .run();
+      await afterRuleChange(ctx, await patchRuleExpression(ctx.wafToken, ctx.zoneId, rulesetId, rule, edit.expression));
+      notes.push(`${edit.summary} in "${rule.description || rule.id}"`);
+    }
+    removed.push(c.ref);
+  }
+  await ctx.db
+    .prepare("UPDATE waf_entries SET status = 'reverted', updated_at = ? WHERE zone = ? AND value = ? AND action = ? AND status = 'active'")
+    .bind(iso(), ctx.zone, input.value, input.action)
+    .run()
+    .catch(() => null);
+  return { ok: true, detail: notes.join('; '), removed };
 }
 
 /** Reverts entries past their expiry (the board cron), a few per run. */

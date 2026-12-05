@@ -105,12 +105,129 @@ function markCovered(req: WafRequest, label: string) {
   const values = new Set(req.values?.length ? req.values : [req.value]);
   rows.forEach((tr) => {
     const hit = req.kind === 'asn' ? tr.dataset.asn === req.value : req.kind === 'ua' ? false : values.has(tr.dataset.subnet ?? '');
-    if (!hit || tr.classList.contains('covered')) return;
+    if (!hit) return;
+    // The icon of the action turns grey: a click on it takes the value out again.
+    tr.querySelectorAll<HTMLButtonElement>(`button[data-waf="${req.action}"]`).forEach((b) => {
+      if (req.kind === 'asn' ? b.dataset.value === req.value : values.has(b.dataset.value ?? '')) {
+        b.classList.add('on');
+        b.disabled = false;
+      }
+    });
+    if (tr.classList.contains('covered')) return syncLocks(tr);
     tr.classList.add('covered');
     const badge = document.createElement('span');
     badge.className = `badge ${req.action === 'cloud-bots' ? 'list' : 'waf'}`;
+    badge.dataset.action = req.action;
     badge.textContent = label;
     tr.cells[0]?.appendChild(badge);
+    syncLocks(tr);
+  });
+  updateCloudIcons();
+  markTitles();
+}
+
+/**
+ * A value that is covered keeps only the grey icon that covers it; its other actions are off. A row is covered
+ * (grey) by anything, so its subnet actions go off; the ASN actions go off when an ASN action is applied.
+ */
+function syncLocks(tr: HTMLTableRowElement) {
+  const asnOn = Boolean(tr.querySelector('button.icon.on[data-waf$="-asn"]'));
+  const covered = tr.classList.contains('covered');
+  tr.querySelectorAll<HTMLButtonElement>('button[data-waf]').forEach((b) => {
+    const locked = b.dataset.waf!.endsWith('-asn') ? asnOn : covered;
+    b.disabled = (b.dataset.nodest === '1' || locked) && !b.classList.contains('on');
+  });
+}
+
+/** Grey icons say what a click does. */
+function markTitles() {
+  document.querySelectorAll<HTMLButtonElement>('#bots button.icon.on').forEach((b) => {
+    b.title = `Already applied: click to take ${b.dataset.value} out of the ${b.dataset.waf === 'cloud-bots' ? 'list' : 'rule'}`;
+  });
+}
+
+interface Candidate { ref: string; source: 'rule' | 'list'; label: string; value: string; tool: boolean }
+
+/** A grey icon: pick the rules or list items this value is in, and take it out. */
+async function revertAction(btn: HTMLButtonElement) {
+  const action = btn.dataset.waf!;
+  const value = btn.dataset.value!;
+  const release = busy(btn);
+  let answer: { ok: boolean; message?: string; candidates?: Candidate[]; label?: string };
+  try {
+    const res = await fetch(`/admin/waf/remove?${new URLSearchParams({ action, value })}`, { credentials: 'same-origin', headers: { accept: 'application/json' } });
+    answer = await res.json();
+  } catch (err) {
+    release();
+    return toast(`Lookup failed: ${err instanceof Error ? err.message : String(err)}`, false);
+  }
+  release();
+  const cands = answer.candidates ?? [];
+  if (!answer.ok || !cands.length) {
+    btn.classList.remove('on');
+    return toast(answer.message ?? 'Not found.', false);
+  }
+  const body = document.createElement('div');
+  body.innerHTML = `<p>Take <strong>${esc(value)}</strong> out of:</p>` + cands.map((c) => `
+    <label style="display:flex;align-items:center;gap:0.6rem;margin:0.5rem 0;"><input type="checkbox" name="ref" value="${esc(c.ref)}" checked style="margin:0;flex:none;width:1.1rem;height:1.1rem;" />
+      <span>${esc(c.label)} <small class="muted">· ${c.source === 'list' ? 'list item' : 'rule'}${c.tool ? '' : ' · set before the tool'}</small></span></label>`).join('') +
+    `<p class="muted"><small>It changes the zone's WAF for every host. The rule's expression before is kept on the Settings tab (Roll Back).</small></p>`;
+  openDialog(`${answer.label ?? 'WAF'}: take it out`, body, [
+    { label: 'Cancel', secondary: true },
+    {
+      label: 'Take Out',
+      run: async (button) => {
+        const refs = [...body.querySelectorAll<HTMLInputElement>('input[name=ref]:checked')].map((i) => i.value);
+        if (!refs.length) {
+          toast('Nothing chosen.', false);
+          return false;
+        }
+        const form = new FormData();
+        form.set('action', action);
+        form.set('value', value);
+        form.set('refs', refs.join(','));
+        const done = busy(button);
+        try {
+          const res = await fetch('/admin/waf/remove', { method: 'POST', body: form, credentials: 'same-origin', headers: { accept: 'application/json' } });
+          const r: { ok: boolean; message?: string; removed?: string[] } = await res.json();
+          done();
+          toast(r.message ?? (r.ok ? 'Done.' : 'Failed.'), r.ok);
+          if (r.ok) {
+            unmarkCovered(action, value, r.removed ?? refs);
+            stamp = null;
+            void poll();
+          }
+          return r.ok;
+        } catch (err) {
+          done();
+          toast(`Failed: ${err instanceof Error ? err.message : String(err)}`, false);
+          return false;
+        }
+      },
+    },
+  ]);
+}
+
+/** After a take-out: the icon is live again, its badge goes, and a row with no coverage left is no longer grey. */
+function unmarkCovered(action: string, value: string, refs: string[]) {
+  const asn = action.endsWith('-asn');
+  document.querySelectorAll<HTMLTableRowElement>(asn ? `#bots tr[data-asn="${CSS.escape(value)}"]` : '#bots tr[data-subnet]').forEach((tr) => {
+    if (!asn && tr.dataset.subnet !== value) return;
+    tr.querySelectorAll<HTMLButtonElement>(`button.icon.on[data-waf="${action}"]`).forEach((b) => {
+      if (b.dataset.value === value) {
+        b.classList.remove('on');
+        b.title = '';
+        b.removeAttribute('title');
+      }
+    });
+    tr.querySelectorAll<HTMLElement>('.badge[data-ref], .badge[data-action]').forEach((b) => {
+      if ((b.dataset.ref && refs.includes(b.dataset.ref)) || b.dataset.action === action) b.remove();
+    });
+    if (!tr.querySelector('.badge[data-ref], .badge[data-action]')) {
+      tr.classList.remove('covered');
+      tr.querySelectorAll('.badge').forEach((b) => b.remove());
+    }
+    syncLocks(tr);
   });
   updateCloudIcons();
 }
@@ -168,6 +285,7 @@ document.addEventListener('click', (ev) => {
   const logs = t.closest<HTMLButtonElement>('#bots button[data-logs]');
   if (logs) return void showLogs(logs.dataset.logs!, logs.dataset.value!, logs.dataset.w!);
   const waf = t.closest<HTMLButtonElement>('#bots button[data-waf]');
+  if (waf && !waf.disabled && waf.classList.contains('on')) return void revertAction(waf);
   if (waf && !waf.disabled) return void wafAction({ action: waf.dataset.waf!, kind: waf.dataset.kind!, value: waf.dataset.value!, comment: waf.dataset.comment }, waf);
   const cloud = t.closest<HTMLButtonElement>('#bots button[data-cloud-asn]');
   if (cloud) {
@@ -238,7 +356,11 @@ async function poll() {
 }
 
 updateCloudIcons();
-document.addEventListener('admin:refreshed', updateCloudIcons);
+markTitles();
+document.addEventListener('admin:refreshed', () => {
+  updateCloudIcons();
+  markTitles();
+});
 void poll();
 setInterval(poll, 60_000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && poll());

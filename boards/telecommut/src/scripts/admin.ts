@@ -150,18 +150,22 @@ export function openDialog(title: string, body: Node | string, actions: DialogAc
 export function busy(button: HTMLButtonElement | null): () => void {
   if (!button) return () => undefined;
   const label = button.textContent ?? '';
+  // An icon button has no text: its SVG must survive, and it gets no counter.
+  const html = button.innerHTML;
   const started = Date.now();
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
-  const tick = setInterval(() => {
-    const s = Math.floor((Date.now() - started) / 1000);
-    if (s >= 1) button.textContent = `${label.replace(/…$/, '')}… ${s} s`;
-  }, 250);
+  const tick = label.trim()
+    ? setInterval(() => {
+        const s = Math.floor((Date.now() - started) / 1000);
+        if (s >= 1) button.textContent = `${label.replace(/…$/, '')}… ${s} s`;
+      }, 250)
+    : null;
   return () => {
-    clearInterval(tick);
+    if (tick) clearInterval(tick);
     button.disabled = false;
     button.removeAttribute('aria-busy');
-    button.textContent = label;
+    button.innerHTML = html;
   };
 }
 

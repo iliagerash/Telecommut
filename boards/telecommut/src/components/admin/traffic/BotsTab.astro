@@ -10,10 +10,10 @@ import { asnGroups, ASN_MIN_REQUESTS, botSubnets, SUBNET_MIN_REQUESTS, seenTimes
 import { ipInCidr } from '@telecommut/traffic/classify.ts';
 import type { TrafficRule } from '@telecommut/traffic/gate.ts';
 import { FW_MITIGATED } from '@telecommut/traffic/rollup.ts';
-import { coverage, destinations as loadDestinations, type Badge } from '@telecommut/traffic/waf/service.ts';
+import { cloudBots, coverage, destinations as loadDestinations, zoneRules, type Badge } from '@telecommut/traffic/waf/service.ts';
 import { cfAccess } from '@/lib/admin/analytics';
 import { readHost } from '@/lib/admin/hosts';
-import { nf } from '@/lib/admin/data';
+import { formatAge, minutesSince, nf } from '@/lib/admin/data';
 import { wafContext, wafMissing } from '@/lib/admin/waf';
 import { boardDb } from '@/lib/admin/db';
 import { country } from '@/lib/site';
@@ -78,12 +78,16 @@ const wafOff = wafMissing();
 let coverageError = '';
 let dest: Record<string, string> = {};
 let lists = false;
+const syncInfo: { v: { rules: number; rulesAt: string | null; items: number | null; itemsAt: string | null } | null } = { v: null };
 const wafP = (async () => {
   if (wafOff) return null;
   try {
     const ctx = await wafContext(admin);
     lists = Boolean(ctx.listsToken);
     const [cov, ds] = await Promise.all([coverage(ctx), loadDestinations(ctx)]);
+    // Both copies are warm after the coverage read: the numbers for the Sync Now row.
+    const [zr, list] = await Promise.all([zoneRules(ctx), ctx.listsToken ? cloudBots(ctx) : null]);
+    syncInfo.v = { rules: zr.rules.length, rulesAt: zr.fetchedAt, items: list ? list.items.length : null, itemsAt: list?.fetchedAt ?? null };
     dest = Object.fromEntries(ds.map((d) => [d.action, d.rule_name || d.rule_id]));
     coverageError = cov.error ?? '';
     return cov;
@@ -94,6 +98,7 @@ const wafP = (async () => {
 })();
 const [, cov] = await Promise.all([analyzerP, wafP]);
 
+const sync = syncInfo.v;
 const badges: Record<string, Badge[]> = {};
 if (cov) for (const r of [...yesterday, ...last6h]) badges[r.key] ??= [...cov.forPrefix(r.key), ...(/^\d+$/.test(r.asn) ? cov.forAsn(r.asn) : [])];
 // The networks' own coverage: an ASN rule (challenge or block) set here or from a subnet row.
@@ -131,6 +136,15 @@ const activeNow = times.filter((t) => t.last >= hourAgo).length;
     <div class="card"><small>Blocks</small><b class="bad">{nf.format(fwCards?.blocks ?? 0)}</b></div>
     <div class="card"><small>Challenges</small><b class="warn">{nf.format(fwCards?.challenges ?? 0)}</b></div>
   </div>
+
+  {sync && (
+    <form method="post" action="/admin/traffic" class="inline" data-ajax>
+      <small class="muted">Rules: {sync.rules}, synced {sync.rulesAt ? formatAge(minutesSince(sync.rulesAt)) : 'never'}</small>
+      <button class="secondary" type="submit" name="op" value="sync-rules">Sync Rules</button>
+      {sync.items !== null && <small class="muted">$cloud_bots: {sync.items} items, synced {sync.itemsAt ? formatAge(minutesSince(sync.itemsAt)) : 'never'}</small>}
+      {sync.items !== null && <button class="secondary" type="submit" name="op" value="sync-list">Sync $cloud_bots</button>}
+    </form>
+  )}
 
   <h2>Bots Yesterday ({yesterday.length})</h2>
   <BotTable rows={yesterday} badges={badges} fw={fwFor(yesterday, fwY)} dest={dest} lists={lists} />

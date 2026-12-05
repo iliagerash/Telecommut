@@ -4,7 +4,7 @@
  * verified crawlers. One row per ASN. Rows carry the icons wired by scripts/admin-bots.ts (logs, challenge, block,
  * AI prompt); a missing destination (Settings) disables challenge and block, as in the subnet tables.
  */
-import type { Badge } from '@telecommut/traffic/waf/service.ts';
+import { coversAction, type Badge, type WafAction } from '@telecommut/traffic/waf/service.ts';
 import type { AsnGroup } from '@telecommut/traffic/analyzer.ts';
 import { nf } from '../../../lib/admin/data';
 import { ICON } from './icons';
@@ -17,6 +17,8 @@ interface Props {
   dest: Record<string, string>;
 }
 const { rows, badges, dest } = Astro.props;
+const locked = (r: AsnGroup) => (badges[r.asn] ?? []).some((x) => !x.partly);
+const on = (r: AsnGroup, a: WafAction) => (badges[r.asn] ?? []).some((x) => coversAction(x, a, r.asn));
 const badgeTitle = (x: Badge) =>
   x.entry ? `${x.entry.action} → ${x.entry.destination} · ${x.entry.actor} on ${x.entry.board}, ${x.entry.created_at}${x.entry.expires_at ? ` · expires ${x.entry.expires_at}` : ''}` : 'in the rule or list before the tool (legacy)';
 
@@ -37,12 +39,12 @@ const pct = (n: number, total: number) => `${Math.round((100 * n) / Math.max(1, 
               <div class="icons">
                 <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="yesterday" title={`Yesterday logs for AS${r.asn}`} set:html={ICON.yesterday} />
                 <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="today" title={`Today logs for AS${r.asn}`} set:html={ICON.today} />
-                <button type="button" class="icon" data-waf="challenge-asn" data-kind="asn" data-value={r.asn} disabled={!dest['challenge-asn']} title={dest['challenge-asn'] ? `Challenge AS${r.asn} → ${dest['challenge-asn']}` : 'Challenge ASN: no destination set (Settings)'} set:html={ICON.challenge} />
-                <button type="button" class="icon" data-waf="block-asn" data-kind="asn" data-value={r.asn} disabled={!dest['block-asn']} title={dest['block-asn'] ? `Block AS${r.asn} → ${dest['block-asn']}` : 'Block ASN: no destination set (Settings)'} set:html={ICON.block} />
+                <button type="button" class={`icon${on(r, 'challenge-asn') ? ' on' : ''}`} data-waf="challenge-asn" data-kind="asn" data-value={r.asn} disabled={(!dest['challenge-asn'] || locked(r)) && !on(r, 'challenge-asn')} data-nodest={!dest['challenge-asn'] ? '1' : undefined} title={dest['challenge-asn'] ? `Challenge AS${r.asn} → ${dest['challenge-asn']}` : 'Challenge ASN: no destination set (Settings)'} set:html={ICON.challenge} />
+                <button type="button" class={`icon${on(r, 'block-asn') ? ' on' : ''}`} data-waf="block-asn" data-kind="asn" data-value={r.asn} disabled={(!dest['block-asn'] || locked(r)) && !on(r, 'block-asn')} data-nodest={!dest['block-asn'] ? '1' : undefined} title={dest['block-asn'] ? `Block AS${r.asn} → ${dest['block-asn']}` : 'Block ASN: no destination set (Settings)'} set:html={ICON.block} />
                 <button type="button" class="icon" data-ai-asn={r.asn} data-org={r.org} title={`AI analysis prompt for AS${r.asn}`} set:html={ICON.ai} />
               </div>
               {(badges[r.asn] ?? []).map((x) => (
-                <span class={`badge ${x.source === 'list' ? 'list' : 'waf'}`} title={badgeTitle(x)}>
+                <span class={`badge ${x.source === 'list' ? 'list' : 'waf'}`} data-ref={x.ref} title={badgeTitle(x)}>
                   {x.label}{x.entry ? ` · ${x.entry.created_at.slice(0, 10)} · ${x.entry.board}` : ' · legacy'}{x.entry?.expires_at ? ` · until ${x.entry.expires_at.slice(0, 10)}` : ''}
                 </span>
               ))}

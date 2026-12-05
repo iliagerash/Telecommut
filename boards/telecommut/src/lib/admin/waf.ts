@@ -7,7 +7,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { zoneId as lookupZoneId, zoneOf } from '@telecommut/traffic/ae.ts';
-import { expire, refreshCloudBots, type WafContext } from '@telecommut/traffic/waf/service.ts';
+import { expire, refreshCloudBots, refreshZoneRules, type WafContext } from '@telecommut/traffic/waf/service.ts';
 import { country } from '@/lib/site';
 
 interface WafEnv {
@@ -60,5 +60,6 @@ export async function expireWafEntries(): Promise<unknown> {
   const ctx = await wafContext('cron');
   const expired = await expire(ctx);
   const list = await refreshCloudBots(ctx, 5 * 3_600_000).catch((err) => `error: ${String(err)}`);
-  return { ...expired, list };
+  const rules = await refreshZoneRules(ctx, 5 * 3_600_000).catch((err) => `error: ${String(err)}`);
+  return { ...expired, list, rules };
 }

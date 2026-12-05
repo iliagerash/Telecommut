@@ -5,8 +5,7 @@
  * snapshots with rollback. The actions post to /admin/traffic (pages/admin/traffic.astro).
  */
 import type { TrafficRule } from '@telecommut/traffic/gate.ts';
-import { ACTION_LABEL, cloudBots, RULE_ACTIONS, snapshots, zoneRules, destinations as loadDestinations, type RuleAction } from '@telecommut/traffic/waf/service.ts';
-import { formatAge, minutesSince } from '@/lib/admin/data';
+import { ACTION_LABEL, RULE_ACTIONS, snapshots, zoneRules, destinations as loadDestinations, type RuleAction } from '@telecommut/traffic/waf/service.ts';
 import { wafContext, wafMissing } from '@/lib/admin/waf';
 import { boardDb } from '@/lib/admin/db';
 
@@ -22,12 +21,12 @@ const { results: rules } = await db
 
 const off = wafMissing();
 let error = '';
-let data: { zone: string; listsToken: boolean; rules: Awaited<ReturnType<typeof zoneRules>>['rules']; dests: Awaited<ReturnType<typeof loadDestinations>>; snaps: Awaited<ReturnType<typeof snapshots>>; list: Awaited<ReturnType<typeof cloudBots>> | null } | null = null;
+let data: { zone: string; listsToken: boolean; rules: Awaited<ReturnType<typeof zoneRules>>['rules']; dests: Awaited<ReturnType<typeof loadDestinations>>; snaps: Awaited<ReturnType<typeof snapshots>> } | null = null;
 if (!off) {
   try {
     const ctx = await wafContext(admin);
-    const [zr, ds, ss, list] = await Promise.all([zoneRules(ctx, true), loadDestinations(ctx), snapshots(ctx, 40), cloudBots(ctx).catch(() => null)]);
-    data = { zone: ctx.zone, listsToken: Boolean(ctx.listsToken), rules: zr.rules, dests: ds, snaps: ss, list };
+    const [zr, ds, ss] = await Promise.all([zoneRules(ctx), loadDestinations(ctx), snapshots(ctx, 40)]);
+    data = { zone: ctx.zone, listsToken: Boolean(ctx.listsToken), rules: zr.rules, dests: ds, snaps: ss };
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   }
@@ -107,25 +106,6 @@ const when = (t: string) => t.slice(0, 19).replace('T', ' ');
         </div>
         <p><button type="submit">Save</button></p>
       </form>
-      <div class="table-scroll">
-        <table>
-          <tbody>
-            <tr>
-              <td>{ACTION_LABEL['cloud-bots']}</td>
-              <td>
-                {!data.listsToken ? <small class="muted">off: CF_LISTS_TOKEN not set</small> : (
-                  <form method="post" action={action} class="inline" data-ajax>
-                    <span>{data.list ? `${data.list.items.length} items` : '–'}</span>
-                    <small class="muted">synced {data.list?.fetchedAt ? formatAge(minutesSince(data.list.fetchedAt)) : 'never'}</small>
-                    <input type="hidden" name="op" value="list-refresh" />
-                    <button class="secondary" type="submit">Sync Now</button>
-                  </form>
-                )}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
 
       <h2>Rules of the Zone ({data.rules.length})</h2>
       {data.rules.length === 0 && <p class="muted">No custom rules.</p>}

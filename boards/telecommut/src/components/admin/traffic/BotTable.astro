@@ -6,7 +6,7 @@
  * $cloud_bots, AI prompt); rows carry data-subnet / data-asn for it.
  */
 import type { BotSubnet } from '@telecommut/traffic/analyzer.ts';
-import type { Badge } from '@telecommut/traffic/waf/service.ts';
+import { coversAction, type Badge, type WafAction } from '@telecommut/traffic/waf/service.ts';
 import { nf } from '@/lib/admin/data';
 import { ICON } from './icons';
 
@@ -34,7 +34,10 @@ const badgeTitle = (x: Badge) =>
       <tbody>
         {rows.map((r) => {
           const b = badges[r.key] ?? [];
+          const on = (a: WafAction, v: string) => b.some((x) => coversAction(x, a, v));
           const covered = b.some((x) => !x.partly);
+          // Covered by anything (an ASN rule, a wider range, a list item): the other actions are off.
+          const asnLocked = b.some((x) => x.fam === 'asn' && !x.partly);
           const total = r.countries.reduce((a, c) => a + c.n, 0);
           const top = r.countries[0];
           const other = total - r.countries.slice(0, 3).reduce((a, c) => a + c.n, 0);
@@ -46,12 +49,12 @@ const badgeTitle = (x: Badge) =>
                 <div class="icons">
                   <button type="button" class="icon" data-logs="prefix" data-value={r.key} data-w="yesterday" title={`Yesterday logs for ${r.key}`} set:html={ICON.yesterday} />
                   <button type="button" class="icon" data-logs="prefix" data-value={r.key} data-w="today" title={`Today logs for ${r.key}`} set:html={ICON.today} />
-                  <button type="button" class="icon" data-waf="challenge-ip" data-kind="cidr" data-value={r.key} disabled={!dest['challenge-ip']} title={dest['challenge-ip'] ? `Challenge ${r.key} → ${dest['challenge-ip']}` : 'Challenge: no destination set (Settings)'} set:html={ICON.challenge} />
-                  <button type="button" class="icon" data-waf="block-ip" data-kind="cidr" data-value={r.key} disabled={!dest['block-ip']} title={dest['block-ip'] ? `Block ${r.key} → ${dest['block-ip']}` : 'Block: no destination set (Settings)'} set:html={ICON.block} />
-                  <button type="button" class="icon" data-waf="cloud-bots" data-kind="cidr" data-value={r.key} data-comment={r.org} disabled={!lists} title={lists ? `Add ${r.key} to $cloud_bots` : '$cloud_bots: CF_LISTS_TOKEN not set'} set:html={ICON.cloud} />
+                  <button type="button" class={`icon${on('challenge-ip', r.key) ? ' on' : ''}`} data-waf="challenge-ip" data-kind="cidr" data-value={r.key} disabled={(!dest['challenge-ip'] || covered) && !on('challenge-ip', r.key)} data-nodest={!dest['challenge-ip'] ? '1' : undefined} title={dest['challenge-ip'] ? `Challenge ${r.key} → ${dest['challenge-ip']}` : 'Challenge: no destination set (Settings)'} set:html={ICON.challenge} />
+                  <button type="button" class={`icon${on('block-ip', r.key) ? ' on' : ''}`} data-waf="block-ip" data-kind="cidr" data-value={r.key} disabled={(!dest['block-ip'] || covered) && !on('block-ip', r.key)} data-nodest={!dest['block-ip'] ? '1' : undefined} title={dest['block-ip'] ? `Block ${r.key} → ${dest['block-ip']}` : 'Block: no destination set (Settings)'} set:html={ICON.block} />
+                  <button type="button" class={`icon${on('cloud-bots', r.key) ? ' on' : ''}`} data-waf="cloud-bots" data-kind="cidr" data-value={r.key} data-comment={r.org} disabled={(!lists || covered) && !on('cloud-bots', r.key)} data-nodest={!lists ? '1' : undefined} title={lists ? `Add ${r.key} to $cloud_bots` : '$cloud_bots: CF_LISTS_TOKEN not set'} set:html={ICON.cloud} />
                 </div>
                 {b.map((x) => (
-                  <span class={`badge ${x.source === 'list' ? 'list' : 'waf'}`} title={badgeTitle(x)}>
+                  <span class={`badge ${x.source === 'list' ? 'list' : 'waf'}`} data-ref={x.ref} title={badgeTitle(x)}>
                     {x.partly ? 'partly: ' : ''}{x.label}{x.entry ? ` · ${x.entry.created_at.slice(0, 10)} · ${x.entry.board}` : ' · legacy'}{x.entry?.expires_at ? ` · until ${x.entry.expires_at.slice(0, 10)}` : ''}
                   </span>
                 ))}
@@ -66,8 +69,8 @@ const badgeTitle = (x: Badge) =>
                   <div class="icons">
                     <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="yesterday" title={`Yesterday logs for AS${r.asn}`} set:html={ICON.yesterday} />
                     <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="today" title={`Today logs for AS${r.asn}`} set:html={ICON.today} />
-                    <button type="button" class="icon" data-waf="challenge-asn" data-kind="asn" data-value={r.asn} disabled={!dest['challenge-asn']} title={dest['challenge-asn'] ? `Challenge AS${r.asn} → ${dest['challenge-asn']}` : 'Challenge ASN: no destination set (Settings)'} set:html={ICON.challenge} />
-                    <button type="button" class="icon" data-waf="block-asn" data-kind="asn" data-value={r.asn} disabled={!dest['block-asn']} title={dest['block-asn'] ? `Block AS${r.asn} → ${dest['block-asn']}` : 'Block ASN: no destination set (Settings)'} set:html={ICON.block} />
+                    <button type="button" class={`icon${on('challenge-asn', r.asn) ? ' on' : ''}`} data-waf="challenge-asn" data-kind="asn" data-value={r.asn} disabled={(!dest['challenge-asn'] || asnLocked) && !on('challenge-asn', r.asn)} data-nodest={!dest['challenge-asn'] ? '1' : undefined} title={dest['challenge-asn'] ? `Challenge AS${r.asn} → ${dest['challenge-asn']}` : 'Challenge ASN: no destination set (Settings)'} set:html={ICON.challenge} />
+                    <button type="button" class={`icon${on('block-asn', r.asn) ? ' on' : ''}`} data-waf="block-asn" data-kind="asn" data-value={r.asn} disabled={(!dest['block-asn'] || asnLocked) && !on('block-asn', r.asn)} data-nodest={!dest['block-asn'] ? '1' : undefined} title={dest['block-asn'] ? `Block AS${r.asn} → ${dest['block-asn']}` : 'Block ASN: no destination set (Settings)'} set:html={ICON.block} />
                     {lists && <button type="button" class="icon cloud-asn" data-cloud-asn={r.asn} data-comment={r.org} hidden set:html={ICON.cloud} />}
                     <button type="button" class="icon" data-ai-asn={r.asn} data-org={r.org} title={`AI analysis prompt for AS${r.asn}`} set:html={ICON.ai} />
                   </div>

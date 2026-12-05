@@ -1,0 +1,42 @@
+---
+/**
+ * /admin/waf/remove: takes one value out of the rules and list items an action's icon covers (the grey
+ * icons of the Bots tab). GET lists what can be taken out; POST does it for the chosen refs.
+ *   ?action=cloud-bots|challenge-ip|block-ip|challenge-asn|block-asn&value=…   (POST: refs=a,b)
+ * Answers JSON only.
+ */
+import { ACTION_LABEL, removalCandidates, removeCoverage, type WafAction } from '@telecommut/traffic/waf/service.ts';
+import { adminJson, type AdminResult } from '@/lib/admin/ajax';
+import { logAction } from '@/lib/admin/data';
+import { wafContext, wafMissing } from '@/lib/admin/waf';
+import { readForm } from '@/lib/admin/db';
+
+const admin = Astro.locals.admin!;
+const isPost = Astro.request.method === 'POST';
+const src = isPost ? await readForm(Astro.request) : Astro.url.searchParams;
+const get = (k: string) => String(src.get(k) ?? '').trim();
+const action = get('action') as WafAction;
+const value = get('value');
+const refs = get('refs').split(',').filter(Boolean);
+const off = wafMissing();
+
+let answer: AdminResult;
+if (!(action in ACTION_LABEL) || !value) answer = { ok: false, message: 'Bad request.' };
+else if (off) answer = { ok: false, message: `The WAF tools are off: ${off}.` };
+else {
+  try {
+    const ctx = await wafContext(admin);
+    if (isPost) {
+      const r = await removeCoverage(ctx, { action, value, refs: refs.length ? refs : undefined });
+      await logAction(admin, `waf_revert_${action}`, `${ctx.zone}:${value}`.slice(0, 200), { ok: r.ok, detail: r.detail, refs: r.removed });
+      answer = { ok: r.ok, message: r.ok ? `Done: ${r.detail}` : r.detail, removed: r.removed };
+    } else {
+      const candidates = await removalCandidates(ctx, action, value);
+      answer = { ok: candidates.length > 0, message: candidates.length ? undefined : `${value} is not in a rule or list for this action (the copy may be old: Sync Rules / Sync $cloud_bots).`, candidates, label: ACTION_LABEL[action] };
+    }
+  } catch (err) {
+    answer = { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}
+return adminJson(answer);
+---

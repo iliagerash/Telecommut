@@ -76,6 +76,7 @@
 .admin-ui button.danger-btn { background: #c62828; border-color: #c62828; color: #fff; }
 .admin-ui button.ok-btn { background: #047857; border-color: #047857; color: #fff; }
 .admin-ui button.icon, .admin-ui a.icon { height: auto; padding: 0.1rem 0.2rem; background: none; border: 0; color: var(--primary); line-height: 1; display: inline-flex; vertical-align: middle; cursor: pointer; text-decoration: none; }
+.admin-ui button.icon.on { color: var(--muted-foreground); }
 .admin-ui button.icon:disabled { color: var(--muted-foreground); opacity: 0.45; cursor: not-allowed; }
 .admin-ui button.icon svg, .admin-ui a.icon svg { width: 15px; height: 15px; }
 .admin-ui .icons { margin-top: 0.3rem; display: flex; gap: 0.15rem; flex-wrap: wrap; }
