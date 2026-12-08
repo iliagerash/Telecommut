@@ -14,6 +14,7 @@
     "db:migrate": "node ops/db-migrate.mjs",
     "db:generate": "pnpm --filter telecommut.com db:generate",
     "cache:purge": "node ops/purge.mjs",
+    "deploy:all": "node ops/deploy-all.mjs",
     "env:sync": "node ops/env.mjs",
     "check": "pnpm -r check && pnpm test",
     "test": "pnpm -r test && node --test ops/test/*.test.mjs",
