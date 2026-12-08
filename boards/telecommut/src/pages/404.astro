@@ -1,0 +1,8 @@
+---
+// Any address no route matches: the site's own not-found page (errors/404.astro) instead of Astro's unstyled default.
+import NotFound from "./errors/404.astro";
+
+Astro.response.status = 404;
+---
+
+<NotFound />
