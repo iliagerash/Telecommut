@@ -7,7 +7,7 @@ import LogoutScript from "@/components/ui/LogoutScript.astro";
 import { getSession } from "@/auth";
 import { normalizeHeaderUserType } from "@/components/navigation/public-nav";
 import type { HeaderUserType } from "@/components/navigation/public-nav";
-import { beaconPageType } from "@/lib/beacon";
+import { readEnv } from "@/lib/env";
 import { serializeJsonLd, toAbsoluteUrl } from "@/lib/seo";
 
 interface Props {
@@ -41,6 +41,10 @@ const jsonLdString = serializeJsonLd(jsonLd);
 const socialImageHref = toAbsoluteUrl(socialImagePath);
 // Ads only where the page opted in (lib/ads.ts).
 const showAds = Astro.locals.adsOn === true;
+// Google Analytics 4 (GA_MEASUREMENT_ID in .env, a Worker var; unset: no GA).
+const gaRaw = readEnv("GA_MEASUREMENT_ID") ?? "";
+const gaId = /^G-[A-Z0-9]{6,14}$/.test(gaRaw) ? gaRaw : "";
+if (gaRaw && !gaId) console.error(`GA_MEASUREMENT_ID must look like "G-ABCDEFGHIJ", got "${gaRaw}"`);
 let initialUserType: HeaderUserType = "guest";
 let initialUserImage = "";
 if (!Astro.isPrerendered) {
@@ -80,10 +84,32 @@ if (!Astro.isPrerendered) {
     {nextHref ? <link rel="next" href={nextHref} /> : null}
     {jsonLdString ? <script is:inline type="application/ld+json" set:html={jsonLdString} /> : null}
     {showAds ? <AdHeader /> : null}
-    {/* Visitor statistics: one cookieless beacon per page view, and one event per click on the apply box (scripts/beacon.ts, pages/b.ts). */}
-    <meta name="beacon-page-type" content={beaconPageType(Astro.url.pathname, Astro.response.status ?? 200)} />
+    {gaId && (
+      <script is:inline data-ga={gaId}>
+        // Google Analytics 4 (JBP §7.4): Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise),
+        // gtag.js itself only after the page has loaded and the browser is idle.
+        const gaId = document.currentScript.dataset.ga;
+        window.dataLayer = window.dataLayer || [];
+        // gtag.js needs the arguments object itself, not an array.
+        // eslint-disable-next-line prefer-rest-params
+        function gtag() { dataLayer.push(arguments); }
+        gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied',
+          region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH'] });
+        gtag('js', new Date());
+        gtag('config', gaId);
+        addEventListener('load', function () {
+          (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(function () {
+            const s = document.createElement('script');
+            s.async = true;
+            s.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
+            document.head.appendChild(s);
+          });
+        });
+      </script>
+    )}
+    {/* Apply clicks by source (scripts/apply-clicks.ts, pages/b.ts). */}
     <script>
-      import "@/scripts/beacon";
+      import "@/scripts/apply-clicks";
     </script>
     <title>{title} | Telecommut</title>
   </head>

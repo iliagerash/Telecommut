@@ -49,7 +49,7 @@ const bypass = (path: string) => BYPASS_PREFIX.some((x) => path === x.replace(/\
 /** Page type for the request record. */
 function pageType(path: string, status: number): string {
   if (path === "/") return "home";
-  const fixed: Record<string, string> = { "/sitemap.xml": "sitemap", "/robots.txt": "robots", "/ads.txt": "ads-txt", "/contact": "contact", "/help": "help", "/b": "beacon" };
+  const fixed: Record<string, string> = { "/sitemap.xml": "sitemap", "/robots.txt": "robots", "/ads.txt": "ads-txt", "/contact": "contact", "/help": "help", "/b": "apply" };
   if (fixed[path]) return fixed[path];
   const [first, second] = path.split("/").filter(Boolean);
   if (first === "api" && second === "autocomplete") return "suggest";

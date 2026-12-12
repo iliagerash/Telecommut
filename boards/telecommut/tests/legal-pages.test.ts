@@ -19,6 +19,6 @@ describe("legal pages", () => {
 
   it("leave out what the old Node app did and the new one does not", () => {
     const all = ["privacy-policy.astro", "terms-and-conditions.astro", "employer-terms.astro"].map(page).join("\n");
-    expect(all).not.toMatch(/info@|Mailgun|Google Analytics|newsletter/i);
+    expect(all).not.toMatch(/info@|Mailgun|newsletter/i);
   });
 });

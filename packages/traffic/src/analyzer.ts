@@ -2,7 +2,7 @@
  * The traffic analyzer (JBP §8.2), over the Analytics Engine rows of one
  * board: "today so far" and "yesterday" (UTC).
  *   - suspects per IP: ≥ 20 page requests; no utm_source with a referer; no
- *     real-user requests (the beacon, account and login pages, autocomplete);
+ *     real-user requests (account and login pages, apply clicks, autocomplete);
  *     not mostly a named crawler; utm_source without a referer from the
  *     board's own country counts as a real user;
  *   - suspects per /24 and /64 (rotating IPs): unique IPs, UAs, countries, ASN;
@@ -23,7 +23,7 @@ import type { TrafficRule } from './gate.ts';
 import { COL, sqlString } from './record.ts';
 
 export const DATASET = 'telecommut_traffic';
-export const REAL_USER_TYPES = ['beacon', 'account', 'auth', 'suggest', 'resumes', 'apply'];
+export const REAL_USER_TYPES = ['account', 'auth', 'suggest', 'resumes', 'apply'];
 
 export interface Window {
   label: string;
@@ -287,7 +287,7 @@ export interface AsnGroup {
 }
 
 /**
- * Networks that send many requests from many IPs with almost no real users (beacon, account, apply ...), in a window.
+ * Networks that send many requests from many IPs with almost no real users (account, login, apply ...), in a window.
  * Requests of verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots ... Cloudflare's verified bots) are left
  * out altogether, so a network is judged by the rest of its traffic. One row per ASN, whatever names it is reported under.
  */

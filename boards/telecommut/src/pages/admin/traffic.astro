@@ -1,9 +1,8 @@
 ---
 /**
- * /admin/traffic (DEV_PLAN.md A5/A6, JBP §8; ADMIN_FIXES_PLAN.md §6): four tabs,
+ * /admin/traffic (DEV_PLAN.md A5/A6, JBP §8; ADMIN_FIXES_PLAN.md §6): three tabs,
  * each loading only its own data:
  *   Bots (default)  suspect subnets yesterday and in the last 6 hours, with WAF actions;
- *   Statistics      visitors, funnel, ad gate and cache (7 days);
  *   Crawlers        job pages crawled, requests per crawler;
  *   Settings        the board's ad rules and the zone's WAF setup (the former /admin/waf).
  * POST: the Settings actions, answered as JSON for scripts/admin.ts.
@@ -13,7 +12,6 @@ import { destinations as loadDestinations, rollback, RULE_ACTIONS, saveDestinati
 import BotsTab from '@/components/admin/traffic/BotsTab.astro';
 import CrawlersTab from '@/components/admin/traffic/CrawlersTab.astro';
 import SettingsTab from '@/components/admin/traffic/SettingsTab.astro';
-import StatisticsTab from '@/components/admin/traffic/StatisticsTab.astro';
 import Admin from '@/layouts/AdminPage.astro';
 import { adminJson, wantsJson } from '@/lib/admin/ajax';
 import { logAction } from '@/lib/admin/data';
@@ -23,12 +21,12 @@ import { wafContext } from '@/lib/admin/waf';
 import { boardDb, readForm } from '@/lib/admin/db';
 import { invalidateRules } from '@/lib/edge/traffic';
 
-const TABS = [['bots', 'Bots'], ['statistics', 'Statistics'], ['crawlers', 'Crawlers'], ['settings', 'Settings']] as const;
+const TABS = [['bots', 'Bots'], ['crawlers', 'Crawlers'], ['settings', 'Settings']] as const;
 type Tab = (typeof TABS)[number][0];
 const requested = Astro.url.searchParams.get('tab');
 const tab: Tab = TABS.some(([t]) => t === requested) ? (requested as Tab) : 'bots';
 const admin = Astro.locals.admin!;
-// Family D: one host (a city, www) or all of them; applies to the Bots, Statistics and Crawlers tabs (readHost, lib/admin/hosts.ts).
+// Family D: one host (a city, www) or all of them; applies to the Bots and Crawlers tabs (readHost, lib/admin/hosts.ts).
 const hosts = country.cities ? boardHosts(country) : [];
 const host = readHost(Astro.url, country);
 const tabHref = (t: string) => `/admin/traffic?${new URLSearchParams({ ...(t === 'bots' ? {} : { tab: t }), ...(host ? { host } : {}) })}`.replace(/\?$/, '');
@@ -130,7 +128,6 @@ if (Astro.request.method === 'POST') {
   )}
   {note && <p class={noteBad ? 'bad' : 'ok'}>{note}</p>}
   {tab === 'bots' && <BotsTab />}
-  {tab === 'statistics' && <StatisticsTab />}
   {tab === 'crawlers' && <CrawlersTab />}
   {tab === 'settings' && <SettingsTab />}
 </Admin>
