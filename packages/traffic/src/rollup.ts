@@ -126,6 +126,8 @@ const isoSec = (d: Date) => d.toISOString().replace(/\.\d+Z$/, 'Z');
  * raw, since the last sync minus an hour of overlap (never more than 24 h back,
  * the API's limit). Free-plan zones refuse the aggregated node, so events are
  * read one by one and kept; the primary key makes overlapping windows harmless.
+ * IP Access "allow" events are left out: they stop nothing, and a zone with allow rules writes thousands a day (jobde.org ~31k,
+ * mycarriera.gr ~200k), which only filled the table and the sync's pages.
  */
 export async function syncFirewallEvents(db: D1Database, token: string, host: string, now = new Date()) {
   const zone = await zoneId(token, zoneOf(host), db);
@@ -144,7 +146,7 @@ export async function syncFirewallEvents(db: D1Database, token: string, host: st
       token,
       `query($zone: String!, $from: Time!, $to: Time!, $host: String!, $limit: Int!) {
          viewer { zones(filter: { zoneTag: $zone }) {
-           firewallEventsAdaptive(limit: $limit, orderBy: [datetime_ASC], filter: { datetime_geq: $from, datetime_lt: $to, clientRequestHTTPHost: $host }) {
+           firewallEventsAdaptive(limit: $limit, orderBy: [datetime_ASC], filter: { datetime_geq: $from, datetime_lt: $to, clientRequestHTTPHost: $host, action_neq: "allow" }) {
              datetime rayName ruleId source action clientIP clientAsn clientCountryName clientRequestHTTPHost clientRequestPath userAgent edgeResponseStatus
            } } } }`,
       { zone, from, to, host, limit: FW_PAGE },
