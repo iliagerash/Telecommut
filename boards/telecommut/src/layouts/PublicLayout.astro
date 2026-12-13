@@ -7,7 +7,7 @@ import LogoutScript from "@/components/ui/LogoutScript.astro";
 import { getSession } from "@/auth";
 import { normalizeHeaderUserType } from "@/components/navigation/public-nav";
 import type { HeaderUserType } from "@/components/navigation/public-nav";
-import { readEnv } from "@/lib/env";
+import { readBool, readEnv } from "@/lib/env";
 import { serializeJsonLd, toAbsoluteUrl } from "@/lib/seo";
 
 interface Props {
@@ -45,6 +45,8 @@ const showAds = Astro.locals.adsOn === true;
 const gaRaw = readEnv("GA_MEASUREMENT_ID") ?? "";
 const gaId = /^G-[A-Z0-9]{6,14}$/.test(gaRaw) ? gaRaw : "";
 if (gaRaw && !gaId) console.error(`GA_MEASUREMENT_ID must look like "G-ABCDEFGHIJ", got "${gaRaw}"`);
+// GA_ON_INTERACTION=true: gtag.js loads only after the visitor's first real input, so page loads by scripted browsers never reach GA.
+const gaOnInteraction = readBool("GA_ON_INTERACTION");
 let initialUserType: HeaderUserType = "guest";
 let initialUserImage = "";
 if (!Astro.isPrerendered) {
@@ -85,10 +87,11 @@ if (!Astro.isPrerendered) {
     {jsonLdString ? <script is:inline type="application/ld+json" set:html={jsonLdString} /> : null}
     {showAds ? <AdHeader /> : null}
     {gaId && (
-      <script is:inline data-ga={gaId}>
+      <script is:inline data-ga={gaId} data-ga-wait={gaOnInteraction ? 'input' : 'idle'}>
         // Google Analytics 4 (JBP §7.4): Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise),
-        // gtag.js itself only after the page has loaded and the browser is idle.
-        const gaId = document.currentScript.dataset.ga;
+        // gtag.js itself only after the page has loaded and the browser is idle, or (GA_ON_INTERACTION) after the visitor's first
+        // real input: scripted browsers load a page and leave, so they never reach GA.
+        const gaId = document.currentScript.dataset.ga, gaWait = document.currentScript.dataset.gaWait;
         window.dataLayer = window.dataLayer || [];
         // gtag.js needs the arguments object itself, not an array.
         // eslint-disable-next-line prefer-rest-params
@@ -97,14 +100,45 @@ if (!Astro.isPrerendered) {
           region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH'] });
         gtag('js', new Date());
         gtag('config', gaId);
-        addEventListener('load', function () {
-          (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(function () {
-            const s = document.createElement('script');
-            s.async = true;
-            s.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
-            document.head.appendChild(s);
+        let gaLoaded = false;
+        function gaLoad() {
+          if (gaLoaded) return;
+          gaLoaded = true;
+          const s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
+          document.head.appendChild(s);
+        }
+        // A browser that contradicts its own request is a scripted one: automation flag, a User-Agent other than the one the
+        // request carried (the Worker writes it into data-ga-ua), or a phone's User-Agent on a desktop platform or without touch.
+        const gaFake = (function () {
+          try {
+            const n = navigator, ua = n.userAgent, sent = document.currentScript.dataset.gaUa, d = n.userAgentData;
+            if (n.webdriver) return true;
+            if (sent && sent !== ua.slice(0, 400)) return true;
+            if (/Android|iPhone|iPad|iPod/.test(ua)) {
+              if (!n.maxTouchPoints) return true;
+              if (/^(Win|Mac)/.test(n.platform || '')) return true;
+              if (d && d.platform && /^(Windows|macOS|Linux|Chrome OS)$/.test(d.platform)) return true;
+            }
+          } catch {
+            // an old browser without these properties: treat as real
+          }
+          return false;
+        })();
+        if (!gaFake && gaWait === 'input') {
+          const gaInputs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown'];
+          const gaOnInput = function (e) {
+            if (!e.isTrusted) return;
+            gaInputs.forEach(function (n) { removeEventListener(n, gaOnInput, true); });
+            gaLoad();
+          };
+          gaInputs.forEach(function (n) { addEventListener(n, gaOnInput, { capture: true, passive: true }); });
+        } else if (!gaFake) {
+          addEventListener('load', function () {
+            (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(gaLoad);
           });
-        });
+        }
       </script>
     )}
     {/* Apply clicks by source (scripts/apply-clicks.ts, pages/b.ts). */}

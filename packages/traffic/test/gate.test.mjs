@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserTag, chromeMajor, cidrInCidr, crawlerName, ipInCidr, ipPrefix, isDatacenter } from '../src/classify.ts';
-import { decideAds, landingState } from '../src/gate.ts';
+import { analyticsBlock, decideAds, landingState } from '../src/gate.ts';
 import { readVisit, visitCookie } from '../src/visit.ts';
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -78,4 +78,16 @@ test('visit cookie: signed, and a forged one is ignored', async () => {
   assert.equal(await readVisit(value, 'other-secret'), null);
   assert.equal(await readVisit(value.replace('.e.', '.n.'), 'secret'), null);
   assert.match(cookie, /HttpOnly; SameSite=Lax/);
+});
+
+test('analytics: no GA for cloud networks or a same-host referer without the visit cookie', () => {
+  const r = (over = {}) => ({ referer: '', host: 'se.joblocator.io', visit: null, asn: 3301, asOrg: 'Telia Company AB', ...over });
+  assert.equal(analyticsBlock(r()), null);
+  assert.equal(analyticsBlock(r({ referer: 'https://www.bing.com/' })), null);
+  assert.equal(analyticsBlock(r({ asn: 14061, asOrg: 'DigitalOcean, LLC' })), 'network');
+  assert.equal(analyticsBlock(r({ asn: 64512, asOrg: 'Hetzner Online GmbH' })), 'network');
+  assert.equal(analyticsBlock(r({ referer: 'https://se.joblocator.io/jobs/view/1' })), 'self-referer');
+  // a real internal click carries the cookie; a sibling board is another host
+  assert.equal(analyticsBlock(r({ referer: 'https://se.joblocator.io/jobs/view/1', visit: 'ineligible' })), null);
+  assert.equal(analyticsBlock(r({ referer: 'https://pl.joblocator.io/' })), null);
 });

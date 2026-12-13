@@ -96,6 +96,20 @@ export function landingState(r: Pick<GateRequest, 'referer' | 'utmSource' | 'hos
   return (r.referer || r.utmSource) && !internal ? 'eligible' : 'ineligible';
 }
 
+/**
+ * Requests that must not reach Google Analytics, whatever the page does later (the page's own checks, Base.astro, cover the
+ * rest): a short reason, or null. Two signs no real visitor produces:
+ *   - a cloud or hosting network (the same lists the ad gate uses);
+ *   - a referer on this very host without the visit cookie: a browser that followed a link here got the cookie with the
+ *     page it came from. Scripted browsers send the board's own address as a referer and keep no cookies. (A visitor back
+ *     after the cookie's 30 minutes loses one page view; sibling boards are other hosts, so they don't count.)
+ */
+export function analyticsBlock(r: Pick<GateRequest, 'referer' | 'host' | 'visit' | 'asn' | 'asOrg'>): string | null {
+  if (asnGroup(r.asn) || isDatacenter(r.asOrg, r.asn)) return 'network';
+  if (!r.visit && r.referer && refererHost(r.referer) === r.host.toLowerCase().replace(/^www\./, '')) return 'self-referer';
+  return null;
+}
+
 export function decideAds(r: GateRequest, c: GateConfig): GateDecision {
   const visit: VisitState = r.visit ?? landingState(r, c.internalHosts);
   const no = (reason: string): GateDecision => ({ ads: false, reason, visit });

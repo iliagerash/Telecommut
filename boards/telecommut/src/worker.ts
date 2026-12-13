@@ -14,9 +14,9 @@
  */
 import { handle } from "@astrojs/cloudflare/handler";
 import { browserTag, crawlerName, ipPrefix } from "@telecommut/traffic/classify.ts";
-import { decideAds, landingState, type VisitState } from "@telecommut/traffic/gate.ts";
+import { analyticsBlock, decideAds, landingState, type VisitState } from "@telecommut/traffic/gate.ts";
 import { toDataPoint } from "@telecommut/traffic/record.ts";
-import { ADS_HEADER, stripAds } from "@telecommut/traffic/rewrite.ts";
+import { ADS_HEADER, stripAds, tagAnalytics } from "@telecommut/traffic/rewrite.ts";
 import { fetchChromeStable, runRollups } from "@telecommut/traffic/rollup.ts";
 import { readVisit, visitCookie } from "@telecommut/traffic/visit.ts";
 
@@ -148,6 +148,11 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
         adReason = "error";
         response = stripAds(response);
       }
+    }
+    // Analytics: no GA loader for requests no real visitor makes; the others get the request's User-Agent to check in the page.
+    // Every HTML page, error pages (404, 410) included: they carry the same layout and loader.
+    if (response.body) {
+      response = tagAnalytics(response, Boolean(analyticsBlock({ referer, host: url.host, visit, asn: cf.asn ?? null, asOrg: cf.asOrganization ?? "" })), ua);
     }
     if (!crawler) setCookie = await visitCookie(next, secret);
   }
