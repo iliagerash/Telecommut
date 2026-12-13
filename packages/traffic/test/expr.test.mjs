@@ -96,3 +96,20 @@ test('an AND of two clauses inside an OR-list is one opaque clause; a guard that
   assert.equal(g.guard, 'ip.geoip.country ne "SE"');
   assert.equal(analyze('(ip.src in {1.2.3.4}) and (http.user_agent contains "x")').class, 'complex');
 });
+
+test('appendClause follows the list style: parenthesized list gets (clause), bare list stays bare (ujob.uk "Custom Challenge", 2026-12-13)', () => {
+  const expr = '(ip.src in {1.2.3.0/24}) or (ip.src.asnum in {174 9009}) or (http.user_agent contains "SofyaBot")';
+  const e = appendClause(expr, clauseText('ua', 'Zoniply'));
+  assert.equal(e.expression, `${expr} or (http.user_agent contains "Zoniply")`);
+  assert.equal(analyze(e.expression).clauses.at(-1).values[0], 'Zoniply');
+  // A second append keeps the style, and removing the new clause restores the rule exactly.
+  const e2 = appendClause(e.expression, clauseText('asn', '64500'));
+  assert.ok(e2.expression.endsWith(' or (ip.src.asnum in {64500})'));
+  assert.equal(removeClause(e2.expression, 4).expression, e.expression);
+  assert.equal(removeClause(e.expression, 3).expression, expr);
+  // A clause already in parentheses is not wrapped twice.
+  assert.ok(appendClause(expr, '(ip.src in {5.6.7.8})').expression.endsWith(' or (ip.src in {5.6.7.8})'));
+  // Bare lists keep bare clauses: a single clause, and the inside of a guarded group.
+  assert.equal(appendClause('ip.src in {1.2.3.4}', clauseText('ip', '5.6.7.0/24')).expression, 'ip.src in {1.2.3.4} or ip.src in {5.6.7.0/24}');
+  assert.equal(appendClause('(ip.src.asnum in {16509}) and not cf.client.bot', clauseText('ua', 'X')).expression, '(ip.src.asnum in {16509} or http.user_agent contains "X") and not cf.client.bot');
+});

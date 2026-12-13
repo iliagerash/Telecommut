@@ -382,14 +382,19 @@ export function removeFromSet(expression: string, index: number, value: string):
   return { expression: next, summary: `removed ${value} from clause ${index + 1}` };
 }
 
-/** Appends ` or <clause>` to the OR-list (inside the group for a guarded rule). */
+/**
+ * Appends ` or <clause>` to the OR-list (inside the group for a guarded rule). The new clause follows the list's style:
+ * wrapped as `(…)` when the list's clauses are, as in rules written in the dashboard, so the builder keeps opening them;
+ * bare in a bare list such as the inside of a guarded group.
+ */
 export function appendClause(expression: string, clauseText: string): Edit {
   const a = analyze(expression);
   if (a.class === 'complex' || !a.orNode) throw new Error('not an editable rule');
   const added = clauseOf(parse(clauseText));
   if (!added) throw new Error(`not a clause the tool understands: ${clauseText}`);
+  const wrapped = a.clauses.some((c) => c.node.type === 'group') && parse(clauseText).type !== 'group' ? `(${clauseText})` : clauseText;
   const at = a.orNode.end;
-  const next = `${expression.slice(0, at)} or ${clauseText}${expression.slice(at)}`;
+  const next = `${expression.slice(0, at)} or ${wrapped}${expression.slice(at)}`;
   check(a, next, [...plain(a.clauses), ...plain([added])]);
   return { expression: next, summary: `appended ${clauseText}` };
 }
