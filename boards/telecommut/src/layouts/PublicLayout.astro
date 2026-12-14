@@ -121,6 +121,22 @@ if (!Astro.isPrerendered) {
               if (/^(Win|Mac)/.test(n.platform || '')) return true;
               if (d && d.platform && /^(Windows|macOS|Linux|Chrome OS)$/.test(d.platform)) return true;
             }
+            // Every iOS browser (Chrome's CriOS included) is WebKit, which has no userAgentData: an iPhone UA with it is a
+            // Chromium emulating one (the "Chicago/Frankfurt 375x812" bot).
+            if (/iPhone|iPad|iPod/.test(ua) && 'userAgentData' in n) return true;
+            // The browser's clock at another UTC offset than the request's IP (the Worker writes cf.timezone into
+            // data-ga-tz): fetched through a home proxy, run in a data centre elsewhere. Offsets, not names, so
+            // neighbouring zones match; an unknown zone skips the check.
+            const tz = document.currentScript.dataset.gaTz;
+            if (tz) {
+              const off = function (z) {
+                const p = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' }).formatToParts(new Date());
+                for (let i = 0; i < p.length; i++) if (p[i].type === 'timeZoneName') return p[i].value.replace(/^GMT$/, 'GMT+00:00');
+                return '';
+              };
+              const mine = off(Intl.DateTimeFormat().resolvedOptions().timeZone), theirs = off(tz);
+              if (mine && theirs && mine !== theirs) return true;
+            }
           } catch {
             // an old browser without these properties: treat as real
           }

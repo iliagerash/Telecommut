@@ -67,7 +67,7 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
   const started = Date.now();
   const url = new URL(request.url);
   const method = request.method;
-  const cf = (request.cf ?? {}) as { asn?: number; asOrganization?: string; country?: string; verifiedBotCategory?: string };
+  const cf = (request.cf ?? {}) as { asn?: number; asOrganization?: string; country?: string; verifiedBotCategory?: string; timezone?: string };
   const ua = request.headers.get("user-agent") ?? "";
   const ip = request.headers.get("cf-connecting-ip") ?? "";
 
@@ -149,10 +149,11 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
         response = stripAds(response);
       }
     }
-    // Analytics: no GA loader for requests no real visitor makes; the others get the request's User-Agent to check in the page.
+    // Analytics: no GA loader for requests no real visitor makes; the others get the request's User-Agent and time zone
+    // to check in the page.
     // Every HTML page, error pages (404, 410) included: they carry the same layout and loader.
     if (response.body) {
-      response = tagAnalytics(response, Boolean(analyticsBlock({ referer, host: url.host, visit, asn: cf.asn ?? null, asOrg: cf.asOrganization ?? "" })), ua);
+      response = tagAnalytics(response, Boolean(analyticsBlock({ referer, host: url.host, visit, asn: cf.asn ?? null, asOrg: cf.asOrganization ?? "" })), ua, cf.timezone ?? "");
     }
     if (!crawler) setCookie = await visitCookie(next, secret);
   }
