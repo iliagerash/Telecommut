@@ -11,8 +11,6 @@ import type { CfAccess } from '@telecommut/traffic/ae.ts';
 import { country } from '@/lib/site';
 import { boardHosts } from '@/lib/admin/hosts';
 
-export { DATACENTER } from '@telecommut/traffic/classify.ts';
-
 export function cfAccess(): CfAccess | null {
   const v = env as unknown as { CLOUDFLARE_ACCOUNT_ID?: string; CF_ANALYTICS_TOKEN?: string };
   return v.CLOUDFLARE_ACCOUNT_ID && v.CF_ANALYTICS_TOKEN ? { accountId: v.CLOUDFLARE_ACCOUNT_ID, token: v.CF_ANALYTICS_TOKEN } : null;

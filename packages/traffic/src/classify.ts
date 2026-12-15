@@ -49,29 +49,27 @@ export function crawlerName(userAgent: string, verifiedCategory = ''): string {
 /** User agents of crawlers, monitors and scripts (the board's BOT_UA; page views and apply clicks leave them out). */
 export const BOT_UA = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|headless|lighthouse|pingdom|uptime|python-requests|curl|wget|httpclient|java\/|go-http-client|scrapy|axios|node-fetch|okhttp|libwww|semrush|ahrefs|mj12|dotbot|petalbot|bytespider|gptbot|ccbot|claudebot|perplexity|amazonbot|applebot|yandex|baidu/i;
 
-/** Bots that keep getting ads (Laravel DisableAds $whitelistedBots). */
-export const AD_BOTS_BY_UA = ['Mediapartners-Google', 'AdsBot-Google'];
-/** Search crawlers that get ads only when Cloudflare verified them (a spoofed "Googlebot" gets none). */
-export const AD_BOTS_IF_VERIFIED = ['bingbot', 'Googlebot'];
-
-/** Job aggregators: no ads (Laravel DisableAds $jobAggregatorBots). */
-export const AGGREGATOR_UA = ['Jobrapido', 'Jooble', 'Indeed', 'Careerjet', 'Adzuna', 'Jora', 'BeBee'];
-
-const has = (ua: string, needles: string[]) => {
-  const low = ua.toLowerCase();
-  return needles.find((n) => low.includes(n.toLowerCase())) ?? null;
-};
-export const matchAdBotUa = (ua: string) => has(ua, AD_BOTS_BY_UA);
-export const matchVerifiedAdBot = (ua: string) => has(ua, AD_BOTS_IF_VERIFIED);
-export const matchAggregator = (ua: string) => has(ua, AGGREGATOR_UA);
-export const matchUa = has;
-
 /**
- * Default ASN groups (JBP §7.2), from mycarriera's
- * OPENJB_BYPASS_BOTS_EXCLUDE_ASNS. A board adds its own in /admin.
+ * The networks no real visitor browses from (JBP §7.2; BOT_TRAFFIC_PLAN §3 item 6): neither GA nor ads. ASNs only, no
+ * organisation names: a name pattern caught home ISPs ("Amazonet", Ethio Telecom's "…AWS_BRAS…" pools), Google Fiber and
+ * iCloud Private Relay / WARP users on Cloudflare. Left off on purpose: Cloudflare 13335 and Akamai 36183/20940 (relay
+ * users, CDN), Google Fiber 16591, Google's corporate network 36384, company networks. A new hosting network is one line
+ * here; until then the page's own checks still face it.
  */
 export const ASN_GROUPS: Record<string, { asns: number[]; action: 'no-ads' | 'allow-no-ads'; note: string }> = {
-  cloud: { asns: [16509, 14618, 15830, 8075, 396982, 15169, 14061, 24940, 16276, 63949, 20473, 31898, 45102, 132203], action: 'no-ads', note: 'cloud and hosting networks (AWS, Equinix, Azure, Google Cloud, DigitalOcean, Hetzner, OVH, Linode, Vultr, Oracle, Alibaba, Tencent)' },
+  cloud: {
+    asns: [
+      // AWS (+ GovCloud), Azure, Google Cloud and Google's own networks, DigitalOcean, Hetzner, OVH, Linode, Vultr, Oracle,
+      // Alibaba, Tencent, Equinix
+      16509, 14618, 8987, 8075, 396982, 15169, 43515, 19527, 396178, 14061, 24940, 213230, 212317, 16276, 63949, 20473, 31898,
+      45102, 132203, 15830,
+      // Datacamp/CDN77, M247, Leaseweb, UpCloud, netcup, Scaleway, Zenlayer, G-Core, Hostinger, Contabo, IONOS, Server Central
+      212238, 60068, 9009, 33970, 393886, 395954, 59253, 30633, 60781, 27411, 394380, 396362, 7203, 25697, 214996, 197540,
+      12876, 21859, 62610, 29752, 199524, 47583, 141995, 8560, 23352,
+    ],
+    action: 'no-ads',
+    note: 'cloud and hosting networks (AWS, Azure, Google, DigitalOcean, Hetzner, OVH, Linode, Vultr, Oracle, Alibaba, Tencent, Equinix, Datacamp, M247, Leaseweb, UpCloud, netcup, Scaleway, Zenlayer, G-Core, Hostinger, Contabo, IONOS)',
+  },
   meta: { asns: [32934], action: 'no-ads', note: 'Meta' },
   indeed: { asns: [13213, 39572, 29854, 198717], action: 'allow-no-ads', note: 'Indeed scrapes without identifying itself (mycarriera)' },
 };
@@ -81,19 +79,6 @@ export function asnGroup(asn: number | null | undefined): string | null {
   for (const [name, g] of Object.entries(ASN_GROUPS)) if (g.asns.includes(asn)) return name;
   return null;
 }
-
-/** AS organizations of cloud and hosting networks: visits from them are bots that run JavaScript. */
-export const DATACENTER = /amazon|aws|google|microsoft|azure|digitalocean|hetzner|ovh|linode|akamai|oracle|alibaba|tencent|contabo|scaleway|leaseweb|m247|choopa|vultr|datacamp|cloudflare|hostinger|ionos|netcup|upcloud|interserver|psychz|colocrossing|quadranet|tzulo|g-core|gcore|zenlayer/i;
-
-/**
- * Networks the DATACENTER pattern matches that carry real people: iCloud
- * Private Relay's Akamai egress (Safari users). Cloudflare (13335) stays a
- * data centre: Workers egress and WARP share it.
- */
-export const RELAY_ASNS = [36183];
-
-export const isDatacenter = (asOrg: string | null | undefined, asn?: number | null) =>
-  Boolean(asOrg && DATACENTER.test(asOrg) && !(asn && RELAY_ASNS.includes(asn)));
 
 /** Chrome (or Chromium-based Edge/Opera) major version from a user agent, or null. */
 export function chromeMajor(ua: string): number | null {

@@ -1,7 +1,6 @@
 /**
- * Traffic → Bots (ADMIN_FIXES_PLAN.md §6.2): the icons under each subnet and ASN,
- * the "add listed subnets to $cloud_bots" batch (§6.2.1), the AI prompt, and the
- * Challenge / Block menu on a selected part of a user agent. Event delegation
+ * Traffic → Bots (ADMIN_FIXES_PLAN.md §6.2; BOT_TRAFFIC_PLAN §6): the icons under each subnet and ASN (logs,
+ * block), the AI prompt, and the Block menu on a selected part of a user agent. Event delegation
  * only: the section can be swapped in place.
  */
 import { busy, openDialog, toast } from './admin.ts';
@@ -122,7 +121,6 @@ function markCovered(req: WafRequest, label: string) {
     tr.cells[0]?.appendChild(badge);
     syncLocks(tr);
   });
-  updateCloudIcons();
   markTitles();
 }
 
@@ -229,22 +227,6 @@ function unmarkCovered(action: string, value: string, refs: string[]) {
     }
     syncLocks(tr);
   });
-  updateCloudIcons();
-}
-
-// --- "Add listed subnets to $cloud_bots" per ASN: shown when ≥ 2 uncovered subnets are listed ---------
-function listedSubnets(asn: string): string[] {
-  const out = new Set<string>();
-  document.querySelectorAll<HTMLTableRowElement>(`#bots tr[data-asn="${CSS.escape(asn)}"]:not(.covered)`).forEach((tr) => tr.dataset.subnet && out.add(tr.dataset.subnet));
-  return [...out];
-}
-
-function updateCloudIcons() {
-  document.querySelectorAll<HTMLButtonElement>('#bots button[data-cloud-asn]').forEach((b) => {
-    const n = listedSubnets(b.dataset.cloudAsn ?? '').length;
-    b.hidden = n < 2;
-    b.title = `Add ${n} listed subnets of AS${b.dataset.cloudAsn} to $cloud_bots`;
-  });
 }
 
 // --- AI prompt ----------------------------------------------------------------------------------
@@ -287,17 +269,11 @@ document.addEventListener('click', (ev) => {
   const waf = t.closest<HTMLButtonElement>('#bots button[data-waf]');
   if (waf && !waf.disabled && waf.classList.contains('on')) return void revertAction(waf);
   if (waf && !waf.disabled) return void wafAction({ action: waf.dataset.waf!, kind: waf.dataset.kind!, value: waf.dataset.value!, comment: waf.dataset.comment }, waf);
-  const cloud = t.closest<HTMLButtonElement>('#bots button[data-cloud-asn]');
-  if (cloud) {
-    const asn = cloud.dataset.cloudAsn!;
-    const values = listedSubnets(asn);
-    return void wafAction({ action: 'cloud-bots', kind: 'cidr', value: values[0] ?? '', values, asn, comment: cloud.dataset.comment }, cloud);
-  }
   const ai = t.closest<HTMLButtonElement>('#bots button[data-ai-asn]');
   if (ai) return void aiPrompt(ai.dataset.aiAsn!, ai.dataset.org ?? '', ai);
 });
 
-// --- A selected part of a user agent: Challenge UA / Block UA -------------------------------------
+// --- A selected part of a user agent: Block UA -------------------------------------
 let menu: HTMLDivElement | null = null;
 const hideMenu = () => {
   menu?.remove();
@@ -326,7 +302,6 @@ document.addEventListener('mouseup', (ev) => {
       });
       menu!.appendChild(b);
     };
-    add('Challenge UA', 'challenge-ua', Boolean(section.dataset.destChallengeUa));
     add('Block UA', 'block-ua', Boolean(section.dataset.destBlockUa));
     const e = ev as MouseEvent;
     menu.style.left = `${Math.min(e.clientX, window.innerWidth - 230)}px`;
@@ -355,10 +330,8 @@ async function poll() {
   }
 }
 
-updateCloudIcons();
 markTitles();
 document.addEventListener('admin:refreshed', () => {
-  updateCloudIcons();
   markTitles();
 });
 void poll();

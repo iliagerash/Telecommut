@@ -27,7 +27,10 @@ export interface TrafficRecord {
   crawler: string;
   /** 'ads' | 'none' | '' when the page had no ad slots. */
   ads: string;
+  /** The gate's reason ('ok' or why GA/ads were refused); '' for non-HTML. */
   adReason: string;
+  /** The GA loader went out with the page: '1' | '0' | '' for non-HTML (BOT_TRAFFIC_PLAN §6). */
+  ga: string;
   /** hit | stale | miss | bypass */
   cache: string;
   method: string;
@@ -60,6 +63,7 @@ export const COL = {
   method: 'blob17',
   host: 'blob18',
   browser: 'blob19',
+  ga: 'blob20',
   status: 'double1',
   ms: 'double2',
   board: 'index1',
@@ -73,7 +77,7 @@ export function toDataPoint(r: TrafficRecord): AnalyticsEngineDataPoint {
     blobs: [
       r.ip, r.prefix, r.asn ? String(r.asn) : '', cut(r.asOrg, 80), r.country, cut(r.ua, 300), cut(r.path, 200), r.pageType,
       cut(r.refererHost, 80), r.hasReferer ? '1' : '0', cut(r.utmSource, 40), r.verifiedBotCategory, r.crawler, r.ads, r.adReason,
-      r.cache, r.method, cut(r.host, 80), r.browser,
+      r.cache, r.method, cut(r.host, 80), r.browser, r.ga,
     ],
     doubles: [r.status, Math.round(r.ms)],
   };

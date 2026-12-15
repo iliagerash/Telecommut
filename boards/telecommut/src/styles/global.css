@@ -191,3 +191,12 @@
     backdrop-filter: blur(8px);
   }
 }
+
+/* The top and middle ad units' reserved height (BOT_TRAFFIC_PLAN §3 item 1): the ads arrive after the first input, so the page must not
+ * jump. 728x90 on desktop and tablets, 336x280 on phones (below Tailwind's sm), plus the inner column's py-4; the units stay responsive.
+ * An unfilled unit gives the space back. */
+[data-ad="top"], [data-ad="middle"] { min-height: calc(90px + 2rem); }
+@media (max-width: 639px) {
+  [data-ad="top"], [data-ad="middle"] { min-height: calc(280px + 2rem); }
+}
+[data-ad]:has(ins[data-ad-status="unfilled"]) { min-height: 0; }

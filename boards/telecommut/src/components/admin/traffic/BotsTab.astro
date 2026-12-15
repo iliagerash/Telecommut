@@ -1,16 +1,16 @@
 ---
 /**
- * Traffic → Bots (ADMIN_FIXES_PLAN.md §6.2), laid out like the Workus Traffic page:
- *   - cards for yesterday: date, Worker requests, firewall events, blocks, challenges;
- *   - "Bots Yesterday": the analyzer's suspect /24 and /64 prefixes;
- *   - "Bots Last 6 Hours", with its own cards (as JobRadars: new today, recurring, active now).
- * Rows already covered by a zone rule or $cloud_bots are greyed with a badge.
+ * Traffic → Bots (BOT_TRAFFIC_PLAN §6): only what matters, for yesterday and the last 6 hours:
+ *   - "Got GA and Ads": subnets that look automated and were sent the GA and ad guard, the gate's misses;
+ *   - "Large Offenders": subnets and networks above the daily request threshold, whatever they got.
+ * Cards for yesterday (date, Worker requests, firewall events, blocks, challenges) and for the last 6 hours (new
+ * today, recurring, active now). Rows a zone block rule covers are greyed with a badge. The actions: logs, block, AI.
  */
-import { asnGroups, ASN_MIN_REQUESTS, botSubnets, SUBNET_MIN_REQUESTS, seenTimes, totalRequests, windows, type AsnGroup, type BotSubnet, type Window } from '@telecommut/traffic/analyzer.ts';
+import { asnGroups, botSubnets, OFFENDER_PER_DAY, offenderMin, SENT_MIN_REQUESTS, seenTimes, totalRequests, windows, type AsnGroup, type BotSubnet, type Window } from '@telecommut/traffic/analyzer.ts';
 import { ipInCidr } from '@telecommut/traffic/classify.ts';
 import type { TrafficRule } from '@telecommut/traffic/gate.ts';
 import { FW_MITIGATED } from '@telecommut/traffic/rollup.ts';
-import { cloudBots, coverage, destinations as loadDestinations, zoneRules, type Badge } from '@telecommut/traffic/waf/service.ts';
+import { coverage, destinations as loadDestinations, zoneRules, type Badge } from '@telecommut/traffic/waf/service.ts';
 import { cfAccess } from '@/lib/admin/analytics';
 import { readHost } from '@/lib/admin/hosts';
 import { formatAge, minutesSince, nf } from '@/lib/admin/data';
@@ -50,8 +50,10 @@ const [fwY, fw6, fwCards] = await Promise.all([
 ]);
 
 let error = '';
-let yesterday: BotSubnet[] = [];
-let last6h: BotSubnet[] = [];
+let sentY: BotSubnet[] = [];
+let sent6: BotSubnet[] = [];
+let offY: BotSubnet[] = [];
+let off6: BotSubnet[] = [];
 let asnY: AsnGroup[] = [];
 let asn6: AsnGroup[] = [];
 let requests = 0;
@@ -60,14 +62,16 @@ const analyzerP = (async () => {
   if (!access) return;
   try {
     const o = (blockedByIp: Map<string, number>) => ({ board: country.board, homeCountry: country.isoCode, rules, blockedByIp });
-    [yesterday, last6h, requests, asnY, asn6] = await Promise.all([
-      botSubnets(access, o(fwY), w.yesterday),
-      botSubnets(access, o(fw6), w.last6h),
+    [sentY, sent6, offY, off6, requests, asnY, asn6] = await Promise.all([
+      botSubnets(access, o(fwY), w.yesterday, 'sent'),
+      botSubnets(access, o(fw6), w.last6h, 'sent'),
+      botSubnets(access, o(fwY), w.yesterday, 'offender'),
+      botSubnets(access, o(fw6), w.last6h, 'offender'),
       totalRequests(access, country.board, w.yesterday),
       asnGroups(access, o(fwY), w.yesterday),
       asnGroups(access, o(fw6), w.last6h),
     ]);
-    seen = await seenTimes(access, country.board, last6h.map((r) => r.key));
+    seen = await seenTimes(access, country.board, [...new Set([...sent6, ...off6].map((r) => r.key))]);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   }
@@ -77,17 +81,15 @@ const analyzerP = (async () => {
 const wafOff = wafMissing();
 let coverageError = '';
 let dest: Record<string, string> = {};
-let lists = false;
-const syncInfo: { v: { rules: number; rulesAt: string | null; items: number | null; itemsAt: string | null } | null } = { v: null };
+const syncInfo: { v: { rules: number; rulesAt: string | null } | null } = { v: null };
 const wafP = (async () => {
   if (wafOff) return null;
   try {
     const ctx = await wafContext(admin);
-    lists = Boolean(ctx.listsToken);
     const [cov, ds] = await Promise.all([coverage(ctx), loadDestinations(ctx)]);
-    // Both copies are warm after the coverage read: the numbers for the Sync Now row.
-    const [zr, list] = await Promise.all([zoneRules(ctx), ctx.listsToken ? cloudBots(ctx) : null]);
-    syncInfo.v = { rules: zr.rules.length, rulesAt: zr.fetchedAt, items: list ? list.items.length : null, itemsAt: list?.fetchedAt ?? null };
+    // The rules copy is warm after the coverage read: the numbers for the Sync Rules row.
+    const zr = await zoneRules(ctx);
+    syncInfo.v = { rules: zr.rules.length, rulesAt: zr.fetchedAt };
     dest = Object.fromEntries(ds.map((d) => [d.action, d.rule_name || d.rule_id]));
     coverageError = cov.error ?? '';
     return cov;
@@ -99,11 +101,13 @@ const wafP = (async () => {
 const [, cov] = await Promise.all([analyzerP, wafP]);
 
 const sync = syncInfo.v;
+// Only block rules count as coverage: the challenge rules and $cloud_bots go (BOT_TRAFFIC_PLAN §5).
+const blocks = (list: Badge[]) => list.filter((x) => x.source === 'rule' && x.ruleAction === 'block');
 const badges: Record<string, Badge[]> = {};
-if (cov) for (const r of [...yesterday, ...last6h]) badges[r.key] ??= [...cov.forPrefix(r.key), ...(/^\d+$/.test(r.asn) ? cov.forAsn(r.asn) : [])];
-// The networks' own coverage: an ASN rule (challenge or block) set here or from a subnet row.
+if (cov) for (const r of [...sentY, ...sent6, ...offY, ...off6]) badges[r.key] ??= blocks([...cov.forPrefix(r.key), ...(/^\d+$/.test(r.asn) ? cov.forAsn(r.asn) : [])]);
+// The networks' own coverage: an ASN block rule set here or from a subnet row.
 const asnBadges: Record<string, Badge[]> = {};
-if (cov) for (const r of [...asnY, ...asn6]) if (/^\d+$/.test(r.asn)) asnBadges[r.asn] ??= cov.forAsn(r.asn);
+if (cov) for (const r of [...asnY, ...asn6]) if (/^\d+$/.test(r.asn)) asnBadges[r.asn] ??= blocks(cov.forAsn(r.asn));
 const fwFor = (rows: BotSubnet[], byIp: Map<string, number>) => {
   const out: Record<string, number> = {};
   for (const r of rows) {
@@ -114,16 +118,16 @@ const fwFor = (rows: BotSubnet[], byIp: Map<string, number>) => {
   return out;
 };
 
-// The 6-hour cards, over the subnets of the 6-hour table.
+// The 6-hour cards, over the subnets of the 6-hour tables.
 const todayStart = w.today.from;
 const hourAgo = new Date(Date.now() - 3_600_000).toISOString().replace('T', ' ').slice(0, 19);
-const times = last6h.map((r) => seen.get(r.key)).filter((x): x is { first: string; last: string } => Boolean(x));
+const times = [...new Set([...sent6, ...off6].map((r) => r.key))].map((k) => seen.get(k)).filter((x): x is { first: string; last: string } => Boolean(x));
 const newToday = times.filter((t) => t.first >= todayStart).length;
 const recurring = times.filter((t) => t.first < todayStart && t.last >= todayStart).length;
 const activeNow = times.filter((t) => t.last >= hourAgo).length;
 ---
 
-<section id="bots" data-waf-on={wafOff ? undefined : '1'} data-dest-challenge-ua={dest['challenge-ua'] ? '1' : undefined} data-dest-block-ua={dest['block-ua'] ? '1' : undefined}>
+<section id="bots" data-waf-on={wafOff ? undefined : '1'} data-dest-block-ua={dest['block-ua'] ? '1' : undefined}>
   {!access && <p class="muted">Analytics not configured: set CLOUDFLARE_ACCOUNT_ID and the CF_ANALYTICS_TOKEN secret (Account Analytics Read, Zone Analytics Read).</p>}
   {error && <p class="bad">Analyzer: {error}</p>}
   {wafOff ? <p class="muted"><small>WAF coverage and actions are off: {wafOff}.</small></p> : coverageError && <p class="warn"><small>WAF: {coverageError}</small></p>}
@@ -141,27 +145,32 @@ const activeNow = times.filter((t) => t.last >= hourAgo).length;
     <form method="post" action="/admin/traffic" class="inline" data-ajax>
       <small class="muted">Rules: {sync.rules}, synced {sync.rulesAt ? formatAge(minutesSince(sync.rulesAt)) : 'never'}</small>
       <button class="secondary" type="submit" name="op" value="sync-rules">Sync Rules</button>
-      {sync.items !== null && <small class="muted">$cloud_bots: {sync.items} items, synced {sync.itemsAt ? formatAge(minutesSince(sync.itemsAt)) : 'never'}</small>}
-      {sync.items !== null && <button class="secondary" type="submit" name="op" value="sync-list">Sync $cloud_bots</button>}
     </form>
   )}
 
-  <h2>Bots Yesterday ({yesterday.length})</h2>
-  <BotTable rows={yesterday} badges={badges} fw={fwFor(yesterday, fwY)} dest={dest} lists={lists} />
+  <h2>Yesterday</h2>
+  <h3>Got GA and Ads ({sentY.length})</h3>
+  <BotTable rows={sentY} badges={badges} fw={fwFor(sentY, fwY)} dest={dest} />
+  <h3>Large Offenders: Subnets ({offY.length})</h3>
+  <BotTable rows={offY} badges={badges} fw={fwFor(offY, fwY)} dest={dest} />
+  <h3>Large Offenders: Networks ({asnY.length})</h3>
+  <AsnTable rows={asnY} badges={asnBadges} dest={dest} />
 
-  <h2>Bots Last 6 Hours ({last6h.length})</h2>
+  <h2>Last 6 Hours</h2>
   <div class="cards">
     <div class="card"><small>New Today</small><b class="bad">{newToday}</b></div>
     <div class="card"><small>Recurring</small><b class="warn">{recurring}</b></div>
     <div class="card"><small>Active Now</small><b>{activeNow}</b></div>
   </div>
-  <BotTable rows={last6h} badges={badges} fw={fwFor(last6h, fw6)} dest={dest} lists={lists} />
-  <h2>Networks Yesterday ({asnY.length})</h2>
-  <AsnTable rows={asnY} badges={asnBadges} dest={dest} />
-  <h2>Networks Last 6 Hours ({asn6.length})</h2>
+  <h3>Got GA and Ads ({sent6.length})</h3>
+  <BotTable rows={sent6} badges={badges} fw={fwFor(sent6, fw6)} dest={dest} />
+  <h3>Large Offenders: Subnets ({off6.length})</h3>
+  <BotTable rows={off6} badges={badges} fw={fwFor(off6, fw6)} dest={dest} />
+  <h3>Large Offenders: Networks ({asn6.length})</h3>
   <AsnTable rows={asn6} badges={asnBadges} dest={dest} />
-  <p class="muted"><small>Networks: ≥ {ASN_MIN_REQUESTS} requests from one ASN, from any number of IPs, with almost no real-user requests. Verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots and the rest Cloudflare verifies) are not counted. Unverified: requests with a bot user agent Cloudflare did not verify. Networks with a "good" or "allow-no-ads" rule are left out. Challenge single bots from the subnet tables, not a whole network.</small></p>
-  <p class="muted"><small>Suspect subnets: ≥ {SUBNET_MIN_REQUESTS} requests from one /24 or /64, from any number of IPs, no utm_source with a referer, few real-user requests, not mostly a named crawler. Greyed: covered by a WAF rule or $cloud_bots. Select part of a user agent to challenge or block it.</small></p>
+
+  <p class="muted"><small>Got GA and Ads: a /24 or /64 sent the GA and ad guard ≥ {SENT_MIN_REQUESTS} times, with no tracked visit and almost no real-user pages (account, login, apply). An upper bound: the page still checks the browser and waits for the first input. These are the gate's misses.</small></p>
+  <p class="muted"><small>Large Offenders: a /24, /64 or ASN with ≥ {nf.format(OFFENDER_PER_DAY)} requests a day ({nf.format(offenderMin(w.yesterday))} yesterday, {nf.format(offenderMin(w.last6h))} in 6 hours), whatever it got. Uncached: requests the Worker rendered, the ones that cost. Named and verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots ...) are not counted anywhere. Greyed: covered by a block rule. Select part of a user agent to block it.</small></p>
 </section>
 
 <script>

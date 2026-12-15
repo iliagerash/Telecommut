@@ -69,6 +69,10 @@ export interface Suspect {
   country: string;
   requests: number;
   withAds: number;
+  /** Requests sent the GA and ad guard. */
+  sent?: number;
+  /** Requests rendered by the Worker (cache miss or bypass). */
+  uncached?: number;
   ips?: number;
   uas?: number;
   countries?: number;
@@ -136,27 +140,55 @@ export async function suspectsByIp(a: CfAccess, o: AnalyzerOptions, w: Window): 
     .filter((s) => !hidden(o.rules, s));
 }
 
-/** A subnet is listed from this many requests in the window. */
-export const SUBNET_MIN_REQUESTS = 30;
+// --- The Bots tab's two lists (BOT_TRAFFIC_PLAN §6) ------------------------------------------------------------------
+// 1. sources that got GA and ads (the guard went out with the page) and look automated: the gate's misses;
+// 2. large offenders, whatever they got: a subnet or ASN above a daily request threshold.
+// Both count only requests that are not named or verified crawlers. "Sent" is what the server sent, not what ran: the
+// page's own checks and the wait for input come after, so it is an upper bound.
 
-export async function suspectsByPrefix(a: CfAccess, o: AnalyzerOptions, w: Window): Promise<Suspect[]> {
+/** A subnet or ASN is a large offender from this many requests a day (scaled to the window). Starting value; settle it
+ * in the WAF pilot (BOT_TRAFFIC_PLAN §5–6). */
+export const OFFENDER_PER_DAY = 1000;
+/** A subnet that got GA and ads is listed from this many such requests in the window. */
+export const SENT_MIN_REQUESTS = 30;
+
+const hoursOf = (w: Window) => (Date.parse(`${w.to.replace(' ', 'T')}Z`) - Date.parse(`${w.from.replace(' ', 'T')}Z`)) / 3_600_000;
+/** The offender threshold for a window: OFFENDER_PER_DAY over 24 hours, in proportion for a shorter one. */
+export const offenderMin = (w: Window) => Math.max(1, Math.round((OFFENDER_PER_DAY * Math.min(24, Math.max(0, hoursOf(w)))) / 24));
+
+/** Requests that are not a named or verified crawler. */
+const NOT_CRAWLER = ` AND ${COL.verifiedBotCategory} = '' AND (${COL.crawler} = '' OR ${COL.crawler} = 'Other bots')`;
+/** The page went out with the GA and ad guard (before the `ga` column, 2026-12-15: with ads). */
+const SENT = `(${COL.ga} = '1' OR ${COL.ads} = 'ads')`;
+const UNCACHED = `${COL.cache} IN ('miss', 'bypass')`;
+
+export type BotList = 'sent' | 'offender';
+
+export async function suspectsByPrefix(a: CfAccess, o: AnalyzerOptions, w: Window, list: BotList = 'sent'): Promise<Suspect[]> {
   const rows = await aeQuery<Row>(a, `
     SELECT ${COL.prefix} AS prefix, ${COL.asn} AS asn, ${COL.asOrg} AS org,
            sum(_sample_interval) AS n,
+           sum(if(${SENT}, _sample_interval, 0)) AS sent,
+           sum(if(${UNCACHED}, _sample_interval, 0)) AS uncached,
            count(DISTINCT ${COL.ip}) AS ips, count(DISTINCT ${COL.ua}) AS uas, count(DISTINCT ${COL.country}) AS countries,
            sum(if(${COL.utmSource} != '' AND ${COL.hasReferer} = '1', _sample_interval, 0)) AS utm_ref,
            sum(if(${COL.pageType} IN (${inList(REAL_USER_TYPES)}), _sample_interval, 0)) AS real_user,
-           sum(if(${COL.crawler} != '' AND ${COL.crawler} != 'Other bots', _sample_interval, 0)) AS named_bot,
            sum(if(${COL.ads} = 'ads', _sample_interval, 0)) AS with_ads
-      FROM ${DATASET} WHERE ${where(o.board, w, ` AND ${COL.prefix} != ''`)}
-     GROUP BY prefix, asn, org ORDER BY n DESC LIMIT 300`);
-  const candidates = rows.filter((r) => num(r.n) >= SUBNET_MIN_REQUESTS && !num(r.utm_ref) && num(r.real_user) * 20 < num(r.n) && num(r.named_bot) * 2 < num(r.n));
+      FROM ${DATASET} WHERE ${where(o.board, w, ` AND ${COL.prefix} != ''${NOT_CRAWLER}`)}
+     GROUP BY prefix, asn, org ORDER BY ${list === 'sent' ? 'sent' : 'n'} DESC LIMIT 300`);
+  const min = offenderMin(w);
+  const candidates = rows.filter((r) =>
+    list === 'offender'
+      ? num(r.n) >= min
+      // Looks automated: no tracked visit with a referer, and almost no real-user pages (account, login, apply ...).
+      : num(r.sent) >= SENT_MIN_REQUESTS && !num(r.utm_ref) && num(r.real_user) * 20 < num(r.n),
+  );
   const top = await topOf(a, o.board, w, COL.prefix, COL.country, candidates.map((r) => String(r.prefix)));
   return candidates
     .map((r) => ({ ...r, country: top.get(String(r.prefix)) ?? '' }))
     .map((r): Suspect => ({
       key: String(r.prefix), prefix: String(r.prefix), asn: String(r.asn), org: String(r.org), country: num(r.countries) > 1 ? `${r.country} +${num(r.countries) - 1}` : String(r.country),
-      requests: num(r.n), withAds: num(r.with_ads), ips: num(r.ips), uas: num(r.uas), countries: num(r.countries),
+      requests: num(r.n), withAds: num(r.with_ads), sent: num(r.sent), uncached: num(r.uncached), ips: num(r.ips), uas: num(r.uas), countries: num(r.countries),
       hints: hints(o, { country: String(r.country) }),
     }))
     .filter((s) => !hidden(o.rules, s));
@@ -243,7 +275,7 @@ export interface Share {
   n: number;
 }
 
-/** One row of "Bots Yesterday" / "Bots Last 6 Hours": a suspect /24 or /64 with its mix of countries and UAs. */
+/** One row of the Bots tab's subnet tables: a /24 or /64 with its mix of countries and UAs. */
 export interface BotSubnet {
   key: string;
   asn: string;
@@ -251,6 +283,10 @@ export interface BotSubnet {
   requests: number;
   ips: number;
   withAds: number;
+  /** Requests sent the GA and ad guard. */
+  sent: number;
+  /** Requests rendered by the Worker (cache miss or bypass). */
+  uncached: number;
   /** Most frequent first. */
   countries: Share[];
   /** Most frequent first, at most 20; `uaCount` is the number of distinct UAs. */
@@ -258,18 +294,18 @@ export interface BotSubnet {
   uaCount: number;
 }
 
-/** The suspect prefixes (the same rules as suspectsByPrefix), with their country and UA shares. */
-export async function botSubnets(a: CfAccess, o: AnalyzerOptions, w: Window, limit = 50): Promise<BotSubnet[]> {
-  const prefixes = (await suspectsByPrefix(a, o, w)).slice(0, limit);
+/** One of the two subnet lists (suspectsByPrefix), with the subnets' country and UA shares. */
+export async function botSubnets(a: CfAccess, o: AnalyzerOptions, w: Window, list: BotList, limit = 50): Promise<BotSubnet[]> {
+  const prefixes = (await suspectsByPrefix(a, o, w, list)).slice(0, limit);
   const keys = prefixes.map((p) => p.key);
   const [countries, uas] = await Promise.all([shares(a, o.board, w, COL.prefix, COL.country, keys), shares(a, o.board, w, COL.prefix, COL.ua, keys)]);
   return prefixes.map((p) => ({
-    key: p.key, asn: p.asn, org: p.org, requests: p.requests, ips: p.ips ?? 0, withAds: p.withAds,
+    key: p.key, asn: p.asn, org: p.org, requests: p.requests, ips: p.ips ?? 0, withAds: p.withAds, sent: p.sent ?? 0, uncached: p.uncached ?? 0,
     countries: countries.get(p.key) ?? [], uas: (uas.get(p.key) ?? []).slice(0, 20), uaCount: p.uas ?? 0,
   }));
 }
 
-/** One network (ASN) of the Bots tab: its requests, without the verified crawlers. */
+/** One network (ASN) of the Bots tab: a large offender, its requests without the named and verified crawlers. */
 export interface AsnGroup {
   asn: string;
   /** The organisation name seen most often for the ASN (Cloudflare reports several for some). */
@@ -280,45 +316,47 @@ export interface AsnGroup {
   uaCount: number;
   /** Requests per country, most frequent first (the Country column and its popover). */
   countries: Share[];
-  /** Requests with a bot user agent Cloudflare did not verify. */
+  /** Requests with a bot user agent of no known crawler ("Other bots"). */
   unverified: number;
   withAds: number;
+  /** Requests sent the GA and ad guard. */
+  sent: number;
+  /** Requests rendered by the Worker (cache miss or bypass). */
+  uncached: number;
   uas: Share[];
 }
 
 /**
- * Networks that send many requests from many IPs with almost no real users (account, login, apply ...), in a window.
- * Requests of verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots ... Cloudflare's verified bots) are left
- * out altogether, so a network is judged by the rest of its traffic. One row per ASN, whatever names it is reported under.
+ * Networks above the offender threshold in a window, whatever they got. Requests of named and verified crawlers
+ * (Googlebot, Bingbot, Applebot, the OpenAI bots ...) are left out, so a network is judged by the rest of its traffic.
+ * One row per ASN, whatever names it is reported under.
  */
 export async function asnGroups(a: CfAccess, o: AnalyzerOptions, w: Window, limit = 30): Promise<AsnGroup[]> {
-  const notVerified = ` AND (${COL.crawler} = '' OR ${COL.verifiedBotCategory} = '')`;
   const rows = await aeQuery<Row>(a, `
     SELECT ${COL.asn} AS asn, sum(_sample_interval) AS n,
            count(DISTINCT ${COL.ip}) AS ips, count(DISTINCT ${COL.ua}) AS uas,
            sum(if(${COL.crawler} != '', _sample_interval, 0)) AS unverified,
-           sum(if(${COL.pageType} IN (${inList(REAL_USER_TYPES)}), _sample_interval, 0)) AS real_user,
+           sum(if(${SENT}, _sample_interval, 0)) AS sent,
+           sum(if(${UNCACHED}, _sample_interval, 0)) AS uncached,
            sum(if(${COL.ads} = 'ads', _sample_interval, 0)) AS with_ads
-      FROM ${DATASET} WHERE ${where(o.board, w, ` AND ${COL.asn} != ''${notVerified}`)}
+      FROM ${DATASET} WHERE ${where(o.board, w, ` AND ${COL.asn} != ''${NOT_CRAWLER}`)}
      GROUP BY asn ORDER BY n DESC LIMIT 300`);
+  const min = offenderMin(w);
   const candidates = rows
-    .filter((r) => num(r.n) >= ASN_MIN_REQUESTS && num(r.real_user) * 20 < num(r.n))
+    .filter((r) => num(r.n) >= min)
     .filter((r) => !hidden(o.rules, { asn: String(r.asn) }))
     .slice(0, limit);
   const keys = candidates.map((r) => String(r.asn));
   const [orgs, uas, countries] = await Promise.all([
-    shares(a, o.board, w, COL.asn, COL.asOrg, keys, notVerified),
-    shares(a, o.board, w, COL.asn, COL.ua, keys, notVerified),
-    shares(a, o.board, w, COL.asn, COL.country, keys, notVerified),
+    shares(a, o.board, w, COL.asn, COL.asOrg, keys, NOT_CRAWLER),
+    shares(a, o.board, w, COL.asn, COL.ua, keys, NOT_CRAWLER),
+    shares(a, o.board, w, COL.asn, COL.country, keys, NOT_CRAWLER),
   ]);
   return candidates.map((r) => ({
     asn: String(r.asn), org: orgs.get(String(r.asn))?.[0]?.value ?? '', requests: num(r.n), ips: num(r.ips), uaCount: num(r.uas), countries: countries.get(String(r.asn)) ?? [],
-    unverified: num(r.unverified), withAds: num(r.with_ads), uas: (uas.get(String(r.asn)) ?? []).slice(0, 20),
+    unverified: num(r.unverified), withAds: num(r.with_ads), sent: num(r.sent), uncached: num(r.uncached), uas: (uas.get(String(r.asn)) ?? []).slice(0, 20),
   }));
 }
-
-/** A network is listed from this many requests in the window, from any number of IPs (set by the owner, 2026-12-04). */
-export const ASN_MIN_REQUESTS = 50;
 
 /** Every value of `val` per key among `keys`, with its request count, most frequent first. */
 async function shares(a: CfAccess, board: string, w: Window, col: string, val: string, keys: string[], extra = ''): Promise<Map<string, Share[]>> {

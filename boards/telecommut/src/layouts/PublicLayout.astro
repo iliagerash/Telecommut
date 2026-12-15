@@ -1,12 +1,12 @@
 ---
 import "../styles/global.css";
 import AdBottom from "@/components/ads/AdBottom.astro";
-import AdHeader from "@/components/ads/AdHeader.astro";
 import PublicNav from "@/components/navigation/PublicNav.astro";
 import LogoutScript from "@/components/ui/LogoutScript.astro";
 import { getSession } from "@/auth";
 import { normalizeHeaderUserType } from "@/components/navigation/public-nav";
 import type { HeaderUserType } from "@/components/navigation/public-nav";
+import { AD_CLIENT } from "@/lib/ads";
 import { readBool, readEnv } from "@/lib/env";
 import { serializeJsonLd, toAbsoluteUrl } from "@/lib/seo";
 
@@ -41,11 +41,13 @@ const jsonLdString = serializeJsonLd(jsonLd);
 const socialImageHref = toAbsoluteUrl(socialImagePath);
 // Ads only where the page opted in (lib/ads.ts).
 const showAds = Astro.locals.adsOn === true;
+// The AdSense client when this page carries ad slots: the guard below loads adsbygoogle.js for it.
+const adClient = showAds ? AD_CLIENT : "";
 // Google Analytics 4 (GA_MEASUREMENT_ID in .env, a Worker var; unset: no GA).
 const gaRaw = readEnv("GA_MEASUREMENT_ID") ?? "";
 const gaId = /^G-[A-Z0-9]{6,14}$/.test(gaRaw) ? gaRaw : "";
 if (gaRaw && !gaId) console.error(`GA_MEASUREMENT_ID must look like "G-ABCDEFGHIJ", got "${gaRaw}"`);
-// GA_ON_INTERACTION=true: gtag.js loads only after the visitor's first real input, so page loads by scripted browsers never reach GA.
+// GA_ON_INTERACTION=true: gtag.js and adsbygoogle.js load only after the visitor's first real input, so scripted browsers reach neither.
 const gaOnInteraction = readBool("GA_ON_INTERACTION");
 let initialUserType: HeaderUserType = "guest";
 let initialUserImage = "";
@@ -85,13 +87,15 @@ if (!Astro.isPrerendered) {
     {prevHref ? <link rel="prev" href={prevHref} /> : null}
     {nextHref ? <link rel="next" href={nextHref} /> : null}
     {jsonLdString ? <script is:inline type="application/ld+json" set:html={jsonLdString} /> : null}
-    {showAds ? <AdHeader /> : null}
-    {gaId && (
-      <script is:inline data-ga={gaId} data-ga-wait={gaOnInteraction ? 'input' : 'idle'}>
-        // Google Analytics 4 (JBP §7.4): Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise),
-        // gtag.js itself only after the page has loaded and the browser is idle, or (GA_ON_INTERACTION) after the visitor's first
-        // real input: scripted browsers load a page and leave, so they never reach GA.
-        const gaId = document.currentScript.dataset.ga, gaWait = document.currentScript.dataset.gaWait;
+    {(gaId || adClient) && (
+      <script is:inline data-ga={gaId ?? ''} data-wait={gaOnInteraction ? 'input' : 'idle'} data-ad-client={adClient}>
+        // The guard for Google Analytics 4 (JBP §7.4) and the ads (BOT_TRAFFIC_PLAN §3): one set of checks for both.
+        // Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise). gtag.js and adsbygoogle.js
+        // load only after the visitor's first real input (GA_ON_INTERACTION; when it is off, both on idle), and not at all
+        // for a browser that contradicts its own request: scripted browsers load a page and leave, so they reach neither.
+        // The Worker drops this script for requests the gate refuses (packages/traffic/src/gate.ts), and strips the ad slots
+        // when ads are refused; the slots' push calls queue in window.adsbygoogle until the script arrives.
+        const guard = document.currentScript.dataset, gaId = guard.ga, wait = guard.wait, adClient = guard.adClient;
         window.dataLayer = window.dataLayer || [];
         // gtag.js needs the arguments object itself, not an array.
         // eslint-disable-next-line prefer-rest-params
@@ -99,21 +103,34 @@ if (!Astro.isPrerendered) {
         gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied',
           region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH'] });
         gtag('js', new Date());
-        gtag('config', gaId);
-        let gaLoaded = false;
-        function gaLoad() {
-          if (gaLoaded) return;
-          gaLoaded = true;
+        if (gaId) gtag('config', gaId);
+        function addScript(src, crossOrigin) {
           const s = document.createElement('script');
           s.async = true;
-          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
+          if (crossOrigin) s.crossOrigin = 'anonymous';
+          s.src = src;
           document.head.appendChild(s);
         }
+        let gaLoaded = false, adsLoaded = false;
+        function gaLoad() {
+          if (gaLoaded || !gaId) return;
+          gaLoaded = true;
+          addScript('https://www.googletagmanager.com/gtag/js?id=' + gaId);
+        }
+        // Ads: only where ad slots are left on the page (an input can come before the body is parsed: then at DOMContentLoaded).
+        function adsLoad() {
+          if (adsLoaded || !adClient) return;
+          if (document.readyState === 'loading') return void document.addEventListener('DOMContentLoaded', adsLoad);
+          if (!document.querySelector('ins.adsbygoogle')) return;
+          adsLoaded = true;
+          addScript('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + adClient, true);
+        }
         // A browser that contradicts its own request is a scripted one: automation flag, a User-Agent other than the one the
-        // request carried (the Worker writes it into data-ga-ua), or a phone's User-Agent on a desktop platform or without touch.
-        const gaFake = (function () {
+        // request carried (the Worker writes it into data-ga-ua), a phone's User-Agent on a desktop platform or without touch,
+        // an iPhone/iPad User-Agent in a Chromium, or a clock at another UTC offset than the request's IP.
+        const fake = (function () {
           try {
-            const n = navigator, ua = n.userAgent, sent = document.currentScript.dataset.gaUa, d = n.userAgentData;
+            const n = navigator, ua = n.userAgent, sent = guard.gaUa, d = n.userAgentData;
             if (n.webdriver) return true;
             if (sent && sent !== ua.slice(0, 400)) return true;
             if (/Android|iPhone|iPad|iPod/.test(ua)) {
@@ -127,7 +144,7 @@ if (!Astro.isPrerendered) {
             // The browser's clock at another UTC offset than the request's IP (the Worker writes cf.timezone into
             // data-ga-tz): fetched through a home proxy, run in a data centre elsewhere. Offsets, not names, so
             // neighbouring zones match; an unknown zone skips the check.
-            const tz = document.currentScript.dataset.gaTz;
+            const tz = guard.gaTz;
             if (tz) {
               const off = function (z) {
                 const p = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' }).formatToParts(new Date());
@@ -138,22 +155,48 @@ if (!Astro.isPrerendered) {
               if (mine && theirs && mine !== theirs) return true;
             }
           } catch {
-            // an old browser without these properties: treat as real
+            // a browser that throws here is judged by the other checks
           }
           return false;
         })();
-        if (!gaFake && gaWait === 'input') {
-          const gaInputs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown'];
-          const gaOnInput = function (e) {
+        function load() {
+          gaLoad();
+          adsLoad();
+        }
+        // A visit that passed (the checks and a first real input) loads both at once on its later pages, until 30 minutes
+        // after its last page view, as the server's visit cookie. sessionStorage: this tab and this host only (a city
+        // subdomain waits for its own first input). The checks above still run on every page.
+        const passedKey = 'guard-passed';
+        let passed = false;
+        try {
+          const passedAt = Number(sessionStorage.getItem(passedKey));
+          passed = passedAt > 0 && Date.now() - passedAt < 1800000;
+        } catch {
+          // storage blocked: no remembered pass
+        }
+        function remember() {
+          try {
+            sessionStorage.setItem(passedKey, String(Date.now()));
+          } catch {
+            // storage blocked: the next page waits for input again
+          }
+        }
+        if (fake) {
+          // neither GA nor ads
+        } else if (passed) {
+          remember();
+          load();
+        } else if (wait === 'input') {
+          const inputs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown'];
+          const onInput = function (e) {
             if (!e.isTrusted) return;
-            gaInputs.forEach(function (n) { removeEventListener(n, gaOnInput, true); });
-            gaLoad();
+            inputs.forEach(function (n) { removeEventListener(n, onInput, true); });
+            remember();
+            load();
           };
-          gaInputs.forEach(function (n) { addEventListener(n, gaOnInput, { capture: true, passive: true }); });
-        } else if (!gaFake) {
-          addEventListener('load', function () {
-            (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(gaLoad);
-          });
+          inputs.forEach(function (n) { addEventListener(n, onInput, { capture: true, passive: true }); });
+        } else {
+          addEventListener('load', function () { (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(load); });
         }
       </script>
     )}

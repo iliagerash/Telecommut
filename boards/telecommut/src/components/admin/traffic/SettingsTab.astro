@@ -1,7 +1,7 @@
 ---
 /**
- * Traffic → Settings (ADMIN_FIXES_PLAN.md §6.5): the board's ad rules, then the
- * zone's WAF setup (the former /admin/waf): destinations, rules of the zone and
+ * Traffic → Settings (ADMIN_FIXES_PLAN.md §6.5): the board's hidden sources, then the
+ * zone's WAF setup (the former /admin/waf): block destinations, rules of the zone and
  * snapshots with rollback. The actions post to /admin/traffic (pages/admin/traffic.astro).
  */
 import type { TrafficRule } from '@telecommut/traffic/gate.ts';
@@ -32,6 +32,9 @@ if (!off) {
   }
 }
 
+// The Bots tab only blocks (BOT_TRAFFIC_PLAN §5–6): the challenge actions are no longer offered.
+const ACTIONS = RULE_ACTIONS.filter((a) => a.startsWith('block-'));
+
 // Possible targets per action: an existing set clause of the right kind, or "append a clause".
 const targets = (a: RuleAction) => {
   const fam = a.endsWith('-ip') ? 'ip-set' : a.endsWith('-asn') ? 'asn-set' : null;
@@ -49,8 +52,8 @@ const when = (t: string) => t.slice(0, 19).replace('T', ' ');
 ---
 
 <section id="settings">
-  <h2>Ad Rules ({rules.length})</h2>
-  <p class="muted"><small>On top of the defaults (aggregator UAs, the cloud, meta and indeed ASN groups, data-centre networks). no-ads: never ads; allow-no-ads: tolerated, no ads, hidden from suspects; good: hidden from suspects.</small></p>
+  <h2>Hidden Sources ({rules.length})</h2>
+  <p class="muted"><small>The gate no longer reads these rules (BOT_TRAFFIC_PLAN §3): GA and ads are refused only for the cloud, meta and indeed ASN groups, an own-host referer without the visit cookie and the rate cap. good and allow-no-ads hide a source from the Bots lists; no-ads does nothing any more. To stop a source, block it in the WAF.</small></p>
   <form method="post" action={action} class="inline" data-ajax>
     <input type="hidden" name="op" value="rule-add" />
     <select name="kind"><option value="ip">IP</option><option value="cidr">CIDR</option><option value="asn">ASN</option><option value="ua">UA substring</option></select>
@@ -75,7 +78,7 @@ const when = (t: string) => t.slice(0, 19).replace('T', ' ');
     </div>
   )}
 
-  {off && <p class="muted">The WAF tools are off: {off}. CF_LISTS_TOKEN (Account Filter Lists Edit) adds the $cloud_bots action.</p>}
+  {off && <p class="muted">The WAF tools are off: {off}.</p>}
   {error && <p class="bad">WAF: {error}</p>}
   {data && (
     <>
@@ -87,7 +90,7 @@ const when = (t: string) => t.slice(0, 19).replace('T', ' ');
           <table>
             <thead><tr><th>Action</th><th>Writes To</th></tr></thead>
             <tbody>
-              {RULE_ACTIONS.map((a) => {
+              {ACTIONS.map((a) => {
                 const d = data!.dests.find((x) => x.action === a);
                 return (
                   <tr>

@@ -6,15 +6,15 @@
  *   1. classify the request (crawler, verified bot, network);
  *   2. public pages: the Cache API, or render with Astro and store (lib/edge/cache.ts);
  *   3. crawlers' If-Modified-Since on pages → 304;
- *   4. pages with ad slots: the ad gate, and HTMLRewriter strips the slots when refused;
- *   5. the visit cookie for the gate's landing rule, set after the cache read;
+ *   4. HTML pages: the gate (GA and ads); HTMLRewriter drops the page's GA/ad guard or strips the ad slots when refused;
+ *   5. the visit cookie for the gate's own-host referer rule, set after the cache read;
  *   6. one Analytics Engine row per request (packages/traffic/src/record.ts).
  * `scheduled` runs the crawler and firewall rollups every 6 hours. Copied from the other boards'
  * `packages/core/src/worker.ts`, reduced to one host.
  */
 import { handle } from "@astrojs/cloudflare/handler";
 import { browserTag, crawlerName, ipPrefix } from "@telecommut/traffic/classify.ts";
-import { analyticsBlock, decideAds, landingState, type VisitState } from "@telecommut/traffic/gate.ts";
+import { decide, type GateDecision } from "@telecommut/traffic/gate.ts";
 import { toDataPoint } from "@telecommut/traffic/record.ts";
 import { ADS_HEADER, stripAds, tagAnalytics } from "@telecommut/traffic/rewrite.ts";
 import { fetchChromeStable, runRollups } from "@telecommut/traffic/rollup.ts";
@@ -25,16 +25,14 @@ import { expireWafEntries } from "@/lib/admin/waf";
 import { consumeCvParses, type CvParseMessage } from "@/lib/cv/service";
 import { refreshSeo } from "@/lib/seo/refresh";
 import { cacheMeta, lookup, normalizedUrl, refreshInBackground, store, toClient, type CacheState } from "@/lib/edge/cache";
-import { boardRules, gateConfig } from "@/lib/edge/traffic";
 import { BOARD, DOMAIN } from "@/lib/site";
 
 interface Bindings {
   DB: D1Database;
   TRAFFIC?: AnalyticsEngineDataset;
-  /** Rate Limiting binding: page requests per IP per minute, for the ad gate (JBP §7.1). */
+  /** Rate Limiting binding: page requests per IP per minute, for the gate (GA and ads; JBP §7.1). */
   PAGE_RATE?: RateLimit;
   INTERNAL_API_TOKEN?: string;
-  BROWSER_MAX_CHROME?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   CF_ANALYTICS_TOKEN?: string;
 }
@@ -118,44 +116,35 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
     }
   }
 
-  // 4–5. The ad gate and the visit cookie (HTML pages, not /admin).
+  // 4–5. The gate and the visit cookie (HTML pages, not /admin): one decision for GA and ads (packages/traffic/src/gate.ts).
   let ads = "";
   let adReason = "";
+  let ga = "";
   let setCookie: string | null = null;
   const html = method === "GET" && (response.headers.get("content-type") ?? "").includes("text/html") && !url.pathname.startsWith("/admin");
   if (html) {
     const secret = env.INTERNAL_API_TOKEN || "dev-local-token";
     const visit = await readVisit(cookies, secret);
     const referer = request.headers.get("referer") ?? "";
-    const utmSource = (url.searchParams.get("utm_source") ?? "").slice(0, 40);
-    let next: VisitState = visit ?? landingState({ referer, utmSource, host: url.host }, gateConfig([], null).internalHosts);
+    let d: GateDecision;
+    try {
+      const rateExceeded = env.PAGE_RATE && ip ? !(await env.PAGE_RATE.limit({ key: ip })).success : false;
+      d = decide({ referer, asn: cf.asn ?? null, host: url.host, visit, rateExceeded });
+    } catch (err) {
+      // The rate limiter failed: decide without it.
+      console.error("gate failed", err);
+      d = decide({ referer, asn: cf.asn ?? null, host: url.host, visit, rateExceeded: false });
+    }
+    adReason = d.reason;
+    ga = d.ok ? "1" : "0";
     if (response.headers.get(ADS_HEADER) === "1") {
-      try {
-        const { rules, chromeStable } = await boardRules(env.DB);
-        const rateExceeded = env.PAGE_RATE && ip ? !(await env.PAGE_RATE.limit({ key: ip })).success : false;
-        const d = decideAds(
-          { ua, referer, utmSource, ip, asn: cf.asn ?? null, asOrg: cf.asOrganization ?? "", country: cf.country ?? "", verifiedBotCategory: cf.verifiedBotCategory ?? "", host: url.host, visit, rateExceeded },
-          gateConfig(rules, chromeStable, env.BROWSER_MAX_CHROME),
-        );
-        ads = d.ads ? "ads" : "none";
-        adReason = d.reason;
-        next = d.visit;
-        if (!d.ads) response = stripAds(response);
-      } catch (err) {
-        // Failure means no ads.
-        console.error("ad gate failed", err);
-        ads = "none";
-        adReason = "error";
-        response = stripAds(response);
-      }
+      ads = d.ok ? "ads" : "none";
+      if (!d.ok) response = stripAds(response);
     }
-    // Analytics: no GA loader for requests no real visitor makes; the others get the request's User-Agent and time zone
-    // to check in the page.
-    // Every HTML page, error pages (404, 410) included: they carry the same layout and loader.
-    if (response.body) {
-      response = tagAnalytics(response, Boolean(analyticsBlock({ referer, host: url.host, visit, asn: cf.asn ?? null, asOrg: cf.asOrganization ?? "" })), ua, cf.timezone ?? "");
-    }
-    if (!crawler) setCookie = await visitCookie(next, secret);
+    // Every HTML page, error pages (404, 410) included: they carry the same layout and guard. A refusal drops the guard
+    // (GA and ads); otherwise it gets the request's User-Agent and time zone to check in the page.
+    if (response.body) response = tagAnalytics(response, !d.ok, ua, cf.timezone ?? "");
+    if (!crawler) setCookie = await visitCookie(secret);
   }
 
   let out = toClient(response, state);
@@ -180,7 +169,7 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
           board: BOARD, ip, prefix: ipPrefix(ip), asn: cf.asn ?? null, asOrg: cf.asOrganization ?? "", country: cf.country ?? "", ua,
           path: url.pathname, pageType: pageType(url.pathname, out.status), refererHost, hasReferer: Boolean(referer),
           utmSource: (url.searchParams.get("utm_source") ?? "").toLowerCase().slice(0, 40), verifiedBotCategory: cf.verifiedBotCategory ?? "", crawler,
-          ads, adReason, cache: state, method, host: url.host, browser: browserTag(ua), status: out.status, ms: Date.now() - started,
+          ads, adReason, ga, cache: state, method, host: url.host, browser: browserTag(ua), status: out.status, ms: Date.now() - started,
         }),
       );
     } catch (err) {

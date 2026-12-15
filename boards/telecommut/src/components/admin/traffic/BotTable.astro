@@ -1,9 +1,8 @@
 ---
 /**
- * One table of the Bots tab (ADMIN_FIXES_PLAN.md §6.2), laid out like Workus's
- * "Bots Bypassing Cloudflare": Subnet · Requests · IPs · ASN · Country · User Agents.
- * The icons are wired by scripts/admin-bots.ts (logs, challenge, block,
- * $cloud_bots, AI prompt); rows carry data-subnet / data-asn for it.
+ * One subnet table of the Bots tab (BOT_TRAFFIC_PLAN §6): Subnet · Requests · GA & Ads · Uncached · IPs · ASN ·
+ * Country · Top UA. The icons are wired by scripts/admin-bots.ts (logs, block, AI prompt); rows carry data-subnet /
+ * data-asn for it. Badges: the zone's block rules covering the subnet or its ASN.
  */
 import type { BotSubnet } from '@telecommut/traffic/analyzer.ts';
 import { coversAction, type Badge, type WafAction } from '@telecommut/traffic/waf/service.ts';
@@ -17,26 +16,24 @@ interface Props {
   fw: Record<string, number>;
   /** Destination rule name per WAF action; a missing action disables its icon. */
   dest: Record<string, string>;
-  lists: boolean;
 }
-const { rows, badges, fw, dest, lists } = Astro.props;
-
+const { rows, badges, fw, dest } = Astro.props;
 
 const pct = (n: number, total: number) => `${Math.round((100 * n) / Math.max(1, total))}%`;
 const badgeTitle = (x: Badge) =>
-  x.entry ? `${x.entry.action} → ${x.entry.destination} · ${x.entry.actor} on ${x.entry.board}, ${x.entry.created_at}${x.entry.expires_at ? ` · expires ${x.entry.expires_at}` : ''}` : 'in the rule or list before the tool (legacy)';
+  x.entry ? `${x.entry.action} → ${x.entry.destination} · ${x.entry.actor} on ${x.entry.board}, ${x.entry.created_at}${x.entry.expires_at ? ` · expires ${x.entry.expires_at}` : ''}` : 'in the rule before the tool (legacy)';
 ---
 
-{rows.length === 0 ? <p class="muted">No suspect subnets.</p> : (
+{rows.length === 0 ? <p class="muted">None.</p> : (
   <div class="table-scroll">
     <table class="bots">
-      <thead><tr><th>Subnet</th><th class="num">Requests</th><th class="num">IPs</th><th>ASN</th><th>Country</th><th class="ua-col">Top UA</th></tr></thead>
+      <thead><tr><th>Subnet</th><th class="num">Requests</th><th class="num" title="Requests sent the GA and ad guard (an upper bound: the page still checks the browser and waits for input)">GA &amp; Ads</th><th class="num" title="Requests the Worker rendered (cache miss or bypass)">Uncached</th><th class="num">IPs</th><th>ASN</th><th>Country</th><th class="ua-col">Top UA</th></tr></thead>
       <tbody>
         {rows.map((r) => {
           const b = badges[r.key] ?? [];
           const on = (a: WafAction, v: string) => b.some((x) => coversAction(x, a, v));
           const covered = b.some((x) => !x.partly);
-          // Covered by anything (an ASN rule, a wider range, a list item): the other actions are off.
+          // Covered by a block (an ASN rule, a wider range): the other actions are off.
           const asnLocked = b.some((x) => x.fam === 'asn' && !x.partly);
           const total = r.countries.reduce((a, c) => a + c.n, 0);
           const top = r.countries[0];
@@ -49,18 +46,18 @@ const badgeTitle = (x: Badge) =>
                 <div class="icons">
                   <button type="button" class="icon" data-logs="prefix" data-value={r.key} data-w="yesterday" title={`Yesterday logs for ${r.key}`} set:html={ICON.yesterday} />
                   <button type="button" class="icon" data-logs="prefix" data-value={r.key} data-w="today" title={`Today logs for ${r.key}`} set:html={ICON.today} />
-                  <button type="button" class={`icon${on('challenge-ip', r.key) ? ' on' : ''}`} data-waf="challenge-ip" data-kind="cidr" data-value={r.key} disabled={(!dest['challenge-ip'] || covered) && !on('challenge-ip', r.key)} data-nodest={!dest['challenge-ip'] ? '1' : undefined} title={dest['challenge-ip'] ? `Challenge ${r.key} → ${dest['challenge-ip']}` : 'Challenge: no destination set (Settings)'} set:html={ICON.challenge} />
                   <button type="button" class={`icon${on('block-ip', r.key) ? ' on' : ''}`} data-waf="block-ip" data-kind="cidr" data-value={r.key} disabled={(!dest['block-ip'] || covered) && !on('block-ip', r.key)} data-nodest={!dest['block-ip'] ? '1' : undefined} title={dest['block-ip'] ? `Block ${r.key} → ${dest['block-ip']}` : 'Block: no destination set (Settings)'} set:html={ICON.block} />
-                  <button type="button" class={`icon${on('cloud-bots', r.key) ? ' on' : ''}`} data-waf="cloud-bots" data-kind="cidr" data-value={r.key} data-comment={r.org} disabled={(!lists || covered) && !on('cloud-bots', r.key)} data-nodest={!lists ? '1' : undefined} title={lists ? `Add ${r.key} to $cloud_bots` : '$cloud_bots: CF_LISTS_TOKEN not set'} set:html={ICON.cloud} />
                 </div>
                 {b.map((x) => (
-                  <span class={`badge ${x.source === 'list' ? 'list' : 'waf'}`} data-ref={x.ref} title={badgeTitle(x)}>
+                  <span class="badge waf" data-ref={x.ref} title={badgeTitle(x)}>
                     {x.partly ? 'partly: ' : ''}{x.label}{x.entry ? ` · ${x.entry.created_at.slice(0, 10)} · ${x.entry.board}` : ' · legacy'}{x.entry?.expires_at ? ` · until ${x.entry.expires_at.slice(0, 10)}` : ''}
                   </span>
                 ))}
                 {covered && fw[r.key] !== undefined && <span class="badge" title="Firewall events (block or challenge) from this subnet in the same window">fw {nf.format(fw[r.key])}</span>}
               </td>
               <td class="num">{nf.format(r.requests)}</td>
+              <td class={`num ${r.sent > 0 ? 'warn' : ''}`}>{nf.format(r.sent)}</td>
+              <td class="num">{nf.format(r.uncached)}</td>
               <td class="num">{nf.format(r.ips)}</td>
               <td class="wrap">
                 {asnOk ? <code class="copy" data-copy={r.asn} title={`Copy ASN ${r.asn}`}>{r.asn}</code> : '—'}
@@ -69,9 +66,7 @@ const badgeTitle = (x: Badge) =>
                   <div class="icons">
                     <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="yesterday" title={`Yesterday logs for AS${r.asn}`} set:html={ICON.yesterday} />
                     <button type="button" class="icon" data-logs="asn" data-value={r.asn} data-w="today" title={`Today logs for AS${r.asn}`} set:html={ICON.today} />
-                    <button type="button" class={`icon${on('challenge-asn', r.asn) ? ' on' : ''}`} data-waf="challenge-asn" data-kind="asn" data-value={r.asn} disabled={(!dest['challenge-asn'] || asnLocked) && !on('challenge-asn', r.asn)} data-nodest={!dest['challenge-asn'] ? '1' : undefined} title={dest['challenge-asn'] ? `Challenge AS${r.asn} → ${dest['challenge-asn']}` : 'Challenge ASN: no destination set (Settings)'} set:html={ICON.challenge} />
                     <button type="button" class={`icon${on('block-asn', r.asn) ? ' on' : ''}`} data-waf="block-asn" data-kind="asn" data-value={r.asn} disabled={(!dest['block-asn'] || asnLocked) && !on('block-asn', r.asn)} data-nodest={!dest['block-asn'] ? '1' : undefined} title={dest['block-asn'] ? `Block AS${r.asn} → ${dest['block-asn']}` : 'Block ASN: no destination set (Settings)'} set:html={ICON.block} />
-                    {lists && <button type="button" class="icon cloud-asn" data-cloud-asn={r.asn} data-comment={r.org} hidden set:html={ICON.cloud} />}
                     <button type="button" class="icon" data-ai-asn={r.asn} data-org={r.org} title={`AI analysis prompt for AS${r.asn}`} set:html={ICON.ai} />
                   </div>
                 )}
