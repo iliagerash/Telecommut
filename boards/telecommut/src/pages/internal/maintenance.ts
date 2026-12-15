@@ -1,6 +1,6 @@
 /**
  * POST /internal/maintenance (ops/import.mjs --mode expire|dedupe|logos). Bearer INTERNAL_API_TOKEN.
- *   {"task":"expire"}                 jobs past their expiry → job_removals (410 pages), then deleted; purges their pages; returns the ids
+ *   {"task":"expire"}                 jobs past their expiry → job_removals (410 pages), then deleted; purges the whole cache; returns the ids
  *   {"task":"dedupe"}                 jobs that repeat another live job (same category, position, company): all but the oldest expire now
  *   {"task":"logos","apply":false}    employer logo files in R2 that nothing refers to (apply:true deletes those older than a day)
  */
@@ -11,7 +11,7 @@ import { getDb } from "@/db";
 import { bindings } from "@/lib/env";
 import { markRun } from "@/lib/admin/data";
 import { authorize, json } from "@/lib/internal";
-import { purgeJobPages } from "@/lib/purge";
+import { purgeTags } from "@/lib/purge";
 
 export const prerender = false;
 
@@ -23,8 +23,9 @@ async function expire() {
   if (ids.length === 0) return { expired: 0, ids };
   await db.run(sql`INSERT OR IGNORE INTO job_removals (id, category_id, position, expired_at, indexed) SELECT id, category_id, position, expires, 0 FROM jobs WHERE expires IS NOT NULL AND expires < ${now}`);
   await db.run(sql`DELETE FROM jobs WHERE expires IS NOT NULL AND expires < ${now}`);
-  await purgeJobPages(ids);
-  return { expired: ids.length, ids };
+  // The whole cache in one purge call, not each job's tag (Cloudflare Free: 5 purge calls a minute per account).
+  const purge = await purgeTags(["all"]);
+  return { expired: ids.length, ids, purge };
 }
 
 async function dedupe() {

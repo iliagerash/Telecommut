@@ -9,7 +9,7 @@ import { bindings, readEnv } from "@/lib/env";
 import { boardTag } from "@/lib/edge/cache";
 import { BOARD, DOMAIN } from "@/lib/site";
 
-const TAGS_PER_CALL = 30;
+const TAGS_PER_CALL = 100; // Cloudflare's limit per purge call (it was 30)
 
 async function zonePurge(body: { tags: string[] }): Promise<{ ok: boolean; error?: string }> {
   const token = readEnv("CF_PURGE_TOKEN") ?? readEnv("CF_WAF_TOKEN");
