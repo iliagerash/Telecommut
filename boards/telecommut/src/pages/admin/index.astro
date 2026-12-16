@@ -34,7 +34,7 @@ const expireAge = minutesSince(exp?.at);
 if (expireAge === null || expireAge > 30 * 60) warnings.push(`Expiry last ran ${formatAge(expireAge)}`);
 
 const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-const crawlY = (await crawlerStats(db, 2).catch(() => [])).filter((r) => r.day === yesterday);
+const crawlY = (await crawlerStats(2).catch(() => [])).filter((r) => r.day === yesterday);
 const crawlSum = (fn: (c: string) => boolean) => crawlY.filter((r) => fn(r.crawler)).reduce((a, r) => a + r.requests, 0);
 
 type Row = Record<string, string | number>;

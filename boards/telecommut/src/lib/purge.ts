@@ -7,6 +7,7 @@ import { zoneId, zoneOf } from "@telecommut/traffic/ae.ts";
 
 import { bindings, readEnv } from "@/lib/env";
 import { boardTag } from "@/lib/edge/cache";
+import { clearCountCache } from "@/lib/count-cache";
 import { BOARD, DOMAIN } from "@/lib/site";
 
 const TAGS_PER_CALL = 100; // Cloudflare's limit per purge call (it was 30)
@@ -33,6 +34,8 @@ async function zonePurge(body: { tags: string[] }): Promise<{ ok: boolean; error
 /** Purges cached pages of this board by tag (the tags in lib/cache-profile.ts, plus `all`). */
 export async function purgeTags(tagList: string[]): Promise<{ purged: number; error?: string }> {
   if (tagList.length === 0) return { purged: 0 };
+  // The job lists change: their counts too. Emptied before the pages are purged, so the next copies count afresh (lib/count-cache.ts).
+  if (tagList.some((t) => t === "home" || t === "jobs" || t === "all")) await clearCountCache();
   const tags = [...new Set(tagList)].map((t) => boardTag(BOARD, t));
   const errors: string[] = [];
   for (let i = 0; i < tags.length; i += TAGS_PER_CALL) {

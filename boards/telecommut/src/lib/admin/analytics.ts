@@ -7,9 +7,10 @@
  * Rows are sampled under load: always sum `_sample_interval`, never count rows.
  */
 import { env } from 'cloudflare:workers';
-import type { CfAccess } from '@telecommut/traffic/ae.ts';
+import { aeQuery, type CfAccess } from '@telecommut/traffic/ae.ts';
+import { DATASET } from '@telecommut/traffic/analyzer.ts';
+import { COL, sqlString } from '@telecommut/traffic/record.ts';
 import { country } from '@/lib/site';
-import { boardHosts } from '@/lib/admin/hosts';
 
 export function cfAccess(): CfAccess | null {
   const v = env as unknown as { CLOUDFLARE_ACCOUNT_ID?: string; CF_ANALYTICS_TOKEN?: string };
@@ -24,14 +25,23 @@ export function clickWhere(days: number): string {
 /** An apply event that wasn't a person. */
 export const isBotClick = (kind: unknown, source: unknown) => kind === "bot" || source === "direct";
 
-export async function crawlerStats(db: D1Database, days: number, host = '') {
-  // `days` UTC days, today included: 1 = today so far, 2 = yesterday and today. crawler_daily rows are whole days.
-  const since = new Date(Date.now() - (Math.max(1, days) - 1) * 86_400_000).toISOString().slice(0, 10);
-  // Every host of the board (family D: a rollup row per host), or the one picked.
-  const hosts = host ? [host] : boardHosts(country);
-  const { results } = await db
-    .prepare(`SELECT day, crawler, category, requests, blocked FROM crawler_daily WHERE day >= ? AND host IN (${hosts.map(() => '?').join(',')}) ORDER BY day`)
-    .bind(since, ...hosts)
-    .all<{ day: string; crawler: string; category: string; requests: number; blocked: number }>();
-  return results;
+/**
+ * Requests per crawler and UTC day, from the Worker's own request rows in Analytics Engine (cache hits included): `days` UTC days,
+ * today included (1 = today so far). Read when the Crawlers tab loads, one query; it replaced the crawler_daily rollup into D1
+ * (D1_OPTIMIZATION_PLAN.md step 8 item 3). Analytics Engine keeps 3 months.
+ */
+export async function crawlerStats(days: number, host?: string): Promise<{ day: string; crawler: string; category: string; requests: number }[]> {
+  const access = cfAccess();
+  if (!access) return [];
+  const since = new Date(Date.now() - (Math.max(1, Math.min(90, days)) - 1) * 86_400_000).toISOString().slice(0, 10);
+  const rows = await aeQuery<Record<string, string | number>>(access, `
+    SELECT toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, ${COL.crawler} AS crawler, ${COL.verifiedBotCategory} AS category,
+           sum(_sample_interval) AS n
+      FROM ${DATASET}
+     WHERE ${COL.board} = ${sqlString(country.board)}${host ? ` AND ${COL.host} = ${sqlString(host)}` : ''}
+       AND timestamp >= toDateTime('${since} 00:00:00') AND ${COL.crawler} != ''
+     GROUP BY day, crawler, category`);
+  return rows
+    .map((r) => ({ day: String(r.day).slice(0, 10), crawler: String(r.crawler), category: String(r.category ?? ''), requests: Number(r.n ?? 0) }))
+    .sort((a, b) => a.day.localeCompare(b.day));
 }

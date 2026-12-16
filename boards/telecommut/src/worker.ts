@@ -17,7 +17,7 @@ import { browserTag, crawlerName, ipPrefix } from "@telecommut/traffic/classify.
 import { decide, type GateDecision } from "@telecommut/traffic/gate.ts";
 import { toDataPoint } from "@telecommut/traffic/record.ts";
 import { ADS_HEADER, stripAds, tagAnalytics } from "@telecommut/traffic/rewrite.ts";
-import { fetchChromeStable, runRollups } from "@telecommut/traffic/rollup.ts";
+import { fetchChromeStable } from "@telecommut/traffic/rollup.ts";
 import { readVisit, visitCookie } from "@telecommut/traffic/visit.ts";
 
 import { sessionCookieName } from "@/auth";
@@ -25,7 +25,8 @@ import { expireWafEntries } from "@/lib/admin/waf";
 import { consumeCvParses, type CvParseMessage } from "@/lib/cv/service";
 import { refreshSeo } from "@/lib/seo/refresh";
 import { cacheMeta, lookup, normalizedUrl, refreshInBackground, store, toClient, type CacheState } from "@/lib/edge/cache";
-import { BOARD, DOMAIN } from "@/lib/site";
+import { stampCrawl } from "@/lib/edge/crawl-stamps";
+import { BOARD } from "@/lib/site";
 
 interface Bindings {
   DB: D1Database;
@@ -105,6 +106,11 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
     }
   } else {
     response = await handle(request, workerEnv, ctx);
+  }
+
+  // Crawl stamps: a verified Googlebot or Bingbot on a page (cached or not): a job's first visit, a hub page's last Bing visit.
+  if (method === "GET" && response.status === 200 && cf.verifiedBotCategory && (crawler === "Googlebot" || crawler === "Bingbot")) {
+    ctx.waitUntil(stampCrawl(env.DB, crawler, url.pathname).catch((err) => console.error("crawl stamp failed", err)));
   }
 
   // 3. Search crawlers re-checking a page that hasn't changed.
@@ -189,9 +195,6 @@ async function scheduled(env: Bindings): Promise<Record<string, unknown>> {
     ).bind(String(chrome), now).run();
     out.chrome_stable = chrome;
   }
-  if (env.CLOUDFLARE_ACCOUNT_ID && env.CF_ANALYTICS_TOKEN) {
-    out.rollups = await runRollups(env.DB, { accountId: env.CLOUDFLARE_ACCOUNT_ID, token: env.CF_ANALYTICS_TOKEN }, BOARD, DOMAIN, { pageCrawls: true });
-  } else out.rollups = "skipped: CLOUDFLARE_ACCOUNT_ID or CF_ANALYTICS_TOKEN missing";
   out.waf = await expireWafEntries().catch((err) => ({ error: String(err) }));
   return out;
 }

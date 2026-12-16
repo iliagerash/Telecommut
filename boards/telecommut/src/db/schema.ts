@@ -81,6 +81,15 @@ export const contracts = sqliteTable("contracts", {
   title: text("title").notNull(),
   createdAt: integer("created_at", { mode: "timestamp" }),
   updatedAt: integer("updated_at", { mode: "timestamp" }),
+}, (table) => [
+  // jobs.contract_code joins on it (migration 0005, D1_OPTIMIZATION_PLAN.md step 7 item 8).
+  index("contracts_code").on(table.code),
+]);
+
+/** Counts cached until the job pages are next purged (lib/count-cache.ts; migration 0005). */
+export const countCache = sqliteTable("count_cache", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
 });
 
 export const jobs = sqliteTable("jobs", {

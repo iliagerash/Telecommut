@@ -1,5 +1,5 @@
 ---
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 
 import { getRequestDb } from "@/db/request";
 import { categories, contracts, countries, countryGroups, jobs } from "@/db/schema";
@@ -12,6 +12,7 @@ import Badge from "@/components/ui/Badge.astro";
 import HomeSearchForm from "@/components/home/HomeSearchForm.astro";
 import Icon from "@/components/ui/Icon.astro";
 import { resolveEmployerImage } from "@/lib/image-fallback";
+import { cached } from "@/lib/count-cache";
 
 export const prerender = false;
 
@@ -26,18 +27,22 @@ const recentJobRows = await db
   .leftJoin(categories, eq(jobs.categoryId, categories.id))
   .leftJoin(countries, eq(jobs.countryId, countries.id))
   .leftJoin(contracts, eq(jobs.contractCode, contracts.code))
-  .where(eq(jobs.status, 1))
+  // `+status`: SQLite walks the primary key from the newest job and stops at 12, instead of reading every job through the status
+  // index and sorting them (D1_OPTIMIZATION_PLAN.md step 7 item 8; contracts_code makes the contract join one lookup).
+  .where(sql`+${jobs.status} = 1`)
   .orderBy(desc(jobs.id))
   .limit(12);
 
 const categoryTableRows = await db.select().from(categories).orderBy(categories.title);
-const activeJobRows = await db.select().from(jobs).where(eq(jobs.status, 1));
+// Active jobs per category, counted (not every job loaded with its description) and cached until the job pages are next purged
+// (D1_OPTIMIZATION_PLAN.md step 7 item 8).
+const categoryCounts = await cached("homeCategoryCounts", async () =>
+  (await db.select({ categoryId: jobs.categoryId, n: sql<number>`count(*)` }).from(jobs).where(eq(jobs.status, 1)).groupBy(jobs.categoryId))
+    .map((r) => ({ categoryId: r.categoryId, n: Number(r.n) })),
+);
 const countryGroupRows = await db.select().from(countryGroups);
 
-const categoryCountById = new Map<number, number>();
-for (const row of activeJobRows) {
-  categoryCountById.set(row.categoryId, (categoryCountById.get(row.categoryId) ?? 0) + 1);
-}
+const categoryCountById = new Map(categoryCounts.map((r) => [r.categoryId, r.n]));
 
 const recentJobs = recentJobRows.map((row) => ({
   id: row.jobs.id,
@@ -79,7 +84,7 @@ function categoryPathSegment(input: { slug: string | null }): string | null {
   return value ? encodeURIComponent(value) : null;
 }
 
-const activeJobsCount = activeJobRows.length;
+const activeJobsCount = categoryCounts.reduce((sum, r) => sum + r.n, 0);
 const countryGroupNameById = new Map(countryGroupRows.map((row) => [String(row.id), row.name]));
 
 function plainText(input: string | null): string {

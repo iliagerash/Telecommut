@@ -3,7 +3,7 @@
  * newest jobs) and asks Google's URL Inspection API about the rows
  * checked longest ago (never-checked first). Run nightly by the "29 2 * * *"
  * cron trigger (worker.ts) and on demand by "Check now" on /admin/seo. Bing is not asked (its API throttles hard): its last crawl
- * comes from our own request log (page_crawls, verified Bingbot hits).
+ * is stamped by the Worker on verified Bingbot visits (seo_pages.bing_crawled_at, lib/edge/crawl-stamps.ts).
  */
 import { bindings, readEnv } from '@/lib/env';
 import { googleInspect } from '@/lib/seo/engines';
@@ -26,6 +26,8 @@ export interface SeoRow {
   google_link: string | null;
   google_checked_at: string | null;
   google_error: string | null;
+  /** Bing's last visit, stamped by the Worker (lib/edge/crawl-stamps.ts). */
+  bing_crawled_at: string | null;
 }
 
 const iso = () => `${new Date().toISOString().slice(0, 19)}Z`;

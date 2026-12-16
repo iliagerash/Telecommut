@@ -3,13 +3,12 @@
  * Traffic → Bots (BOT_TRAFFIC_PLAN §6): only what matters, for yesterday and the last 6 hours:
  *   - "Got GA and Ads": subnets that look automated and were sent the GA and ad guard, the gate's misses;
  *   - "Large Offenders": subnets and networks above the daily request threshold, whatever they got.
- * Cards for yesterday (date, Worker requests, firewall events, blocks, challenges) and for the last 6 hours (new
+ * Cards for yesterday (date, Worker requests) and for the last 6 hours (new
  * today, recurring, active now). Rows a zone block rule covers are greyed with a badge. The actions: logs, block, AI.
  */
-import { asnGroups, botSubnets, OFFENDER_PER_DAY, offenderMin, SENT_MIN_REQUESTS, seenTimes, totalRequests, windows, type AsnGroup, type BotSubnet, type Window } from '@telecommut/traffic/analyzer.ts';
+import { asnGroups, botSubnets, OFFENDER_PER_DAY, offenderMin, SENT_MIN_REQUESTS, seenTimes, totalRequests, windows, type AsnGroup, type BotSubnet } from '@telecommut/traffic/analyzer.ts';
 import { ipInCidr } from '@telecommut/traffic/classify.ts';
 import type { TrafficRule } from '@telecommut/traffic/gate.ts';
-import { FW_MITIGATED } from '@telecommut/traffic/rollup.ts';
 import { coverage, destinations as loadDestinations, zoneRules, type Badge } from '@telecommut/traffic/waf/service.ts';
 import { cfAccess } from '@/lib/admin/analytics';
 import { readHost } from '@/lib/admin/hosts';
@@ -25,29 +24,13 @@ const access = cfAccess();
 const db = boardDb();
 const host = readHost(Astro.url, country);
 const w = windows(host);
-const isoTs = (t: string) => `${t.replace(' ', 'T')}Z`;
 
 const { results: rules } = await db.prepare('SELECT kind, value, action FROM traffic_rules').all<TrafficRule>().catch(() => ({ results: [] as TrafficRule[] }));
 
-/** Firewall events (block/challenge) per IP in a window. */
-async function fwByIp(win: Window): Promise<Map<string, number>> {
-  const { results } = await db
-    .prepare(`SELECT ip, COUNT(*) AS n FROM firewall_events WHERE at >= ? AND at < ? AND ${FW_MITIGATED}${host ? ' AND host = ?' : ''} GROUP BY ip`)
-    .bind(isoTs(win.from), isoTs(win.to), ...(host ? [host] : []))
-    .all<{ ip: string; n: number }>()
-    .catch(() => ({ results: [] as { ip: string; n: number }[] }));
-  return new Map(results.map((r) => [r.ip, r.n]));
-}
-
-const [fwY, fw6, fwCards] = await Promise.all([
-  fwByIp(w.yesterday),
-  fwByIp(w.last6h),
-  db
-    .prepare(`SELECT COUNT(*) AS events, SUM(action = 'block') AS blocks, SUM(action LIKE '%challenge%') AS challenges FROM firewall_events WHERE at >= ? AND at < ? AND ${FW_MITIGATED}${host ? ' AND host = ?' : ''}`)
-    .bind(isoTs(w.yesterday.from), isoTs(w.yesterday.to), ...(host ? [host] : []))
-    .first<{ events: number; blocks: number | null; challenges: number | null }>()
-    .catch(() => null),
-]);
+// No firewall figures: firewall_events was removed (D1_OPTIMIZATION_PLAN.md step 8 item 1); the WAF's events are in Cloudflare's
+// Security Events. The analyzer's "blocked N×" hint gets an empty map.
+const fwY = new Map<string, number>();
+const fw6 = fwY;
 
 let error = '';
 let sentY: BotSubnet[] = [];
@@ -136,9 +119,6 @@ const activeNow = times.filter((t) => t.last >= hourAgo).length;
   <div class="cards">
     <div class="card"><small>Analysis Date</small><b>{w.yesterday.from.slice(0, 10)}</b></div>
     <div class="card"><small>Worker Requests</small><b>{nf.format(requests)}</b></div>
-    <div class="card"><small>Firewall Events</small><b>{nf.format(fwCards?.events ?? 0)}</b></div>
-    <div class="card"><small>Blocks</small><b class="bad">{nf.format(fwCards?.blocks ?? 0)}</b></div>
-    <div class="card"><small>Challenges</small><b class="warn">{nf.format(fwCards?.challenges ?? 0)}</b></div>
   </div>
 
   {sync && (

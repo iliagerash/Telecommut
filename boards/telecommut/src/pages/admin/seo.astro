@@ -3,7 +3,7 @@
  * /admin/seo: the hub pages (home, categories) in one table, as
  * on Workus (ADMIN_FIXES_PLAN.md §7): Google's index status (URL Inspection API,
  * nightly cron at 02:29 UTC, lib/seo/refresh.ts), Google's and Bing's last crawl
- * (Bing from our own request log, page_crawls, verified hits only), links to both
+ * (Bing stamped by the Worker on verified Bingbot visits), how many recent jobs each engine has visited, links to both
  * engines' inspection tools, and subtotals per group. "Check Now" posts through
  * scripts/admin.ts (seconds counter) and refreshes the table.
  */
@@ -43,17 +43,18 @@ try {
   error ||= `seo_pages: ${err instanceof Error ? err.message : String(err)} (migration 0002 applied?)`;
 }
 
-// Bing's last crawl per hub page, from our own request log.
-interface Crawl { path: string; bot: string; last_at: string; last_status: number; hits_30d: number }
-const bing = new Map<string, Crawl>();
-const paths = hubs.map((h) => h.path);
-for (let i = 0; i < paths.length; i += 90) {
-  const chunk = paths.slice(i, i + 90);
-  const { results } = await e.DB.prepare(`SELECT path, bot, last_at, last_status, hits_30d FROM page_crawls WHERE bot = 'Bingbot' AND path IN (${chunk.map(() => '?').join(',')})`)
-    .bind(...chunk).all<Crawl>().catch(() => ({ results: [] as Crawl[] }));
-  for (const c of results) bing.set(c.path, c);
-}
-const bingLogged = bing.size > 0 || Boolean(await e.DB.prepare("SELECT 1 FROM page_crawls WHERE bot = 'Bingbot' LIMIT 1").first().catch(() => null));
+// Jobs posted in a period and how many of them Google and Bing have visited (the Worker stamps a job's first verified visit;
+// D1_OPTIMIZATION_PLAN.md step 8 item 3, Laravel's `google info` and `bing info`). Live jobs only: expired ones leave the table.
+const CRAWL_PERIODS = [1, 3, 7, 30];
+const crawled = await Promise.all(CRAWL_PERIODS.map(async (days) => {
+  // Laravel's columns: status 1 is live, `published` and the crawl times are Unix seconds, google_crawled/bing_crawled the flags.
+  const since = Math.floor((Date.now() - days * 86_400_000) / 1000);
+  const r = await e.DB.prepare("SELECT COUNT(*) AS posted, COALESCE(SUM(google_crawled), 0) AS google, COALESCE(SUM(bing_crawled), 0) AS bing FROM jobs WHERE status = 1 AND published >= ?")
+    .bind(since).first<{ posted: number; google: number; bing: number }>().catch(() => null);
+  return { days, posted: r?.posted ?? 0, google: r?.google ?? 0, bing: r?.bing ?? 0 };
+}));
+const pct = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}%` : '–');
+const bingLogged = [...rows.values()].some((r) => r.bing_crawled_at);
 
 type Bucket = 'indexed' | 'crawled' | 'discovered' | 'other' | 'unchecked';
 function bucket(r: SeoRow | undefined): Bucket {
@@ -81,11 +82,20 @@ const time = (v: string | null | undefined) => (v ? v.replace('T', ' ').replace(
   {message && <p class="ok">{message}</p>}
   {error && <p class="bad">{error}</p>}
   {!e.GOOGLE_SERVICE_JSON && <p class="warn">Google is off: set the Worker secret <code>GOOGLE_SERVICE_JSON</code> (service account key JSON; add the account as a user of the property <code>{siteUrl}</code> in Search Console).</p>}
-  {!bingLogged && <p class="warn">No Bingbot hits logged yet: the Bing column fills from the 6-hourly traffic rollup (needs <code>CF_ANALYTICS_TOKEN</code>).</p>}
+  {!bingLogged && <p class="warn">No Bingbot visit stamped yet: the Bing column fills as verified Bingbot visits the hub pages (at most once a day per page).</p>}
 
   <form method="post" class="inline" data-ajax data-refresh="#seo-table">
     <button type="submit">Check Now</button>
   </form>
+
+  <h2>Jobs Crawled</h2>
+  <table>
+    <thead><tr><th>Posted in the last</th><th class="num">Jobs</th><th class="num">Visited by Google</th><th class="num">Visited by Bing</th></tr></thead>
+    <tbody>{crawled.map((c) => (
+      <tr><td>{c.days === 1 ? '24 hours' : `${c.days} days`}</td><td class="num">{c.posted}</td><td class="num">{c.google} <small>{pct(c.google, c.posted)}</small></td><td class="num">{c.bing} <small>{pct(c.bing, c.posted)}</small></td></tr>
+    ))}</tbody>
+  </table>
+  <p><small>Live jobs only. A job counts as visited from its first verified Googlebot or Bingbot request (stamped by the Worker from 2026-12-16).</small></p>
 
   <div class="table-scroll" id="seo-table">
     <table class="seo">
@@ -100,7 +110,6 @@ const time = (v: string | null | undefined) => (v ? v.replace('T', ' ').replace(
             {g.list.map((h) => {
               const r = rows.get(h.path);
               const b = bucket(r);
-              const bv = bing.get(h.path);
               const url = liveUrl(h.path);
               return (
                 <tr>
@@ -110,10 +119,7 @@ const time = (v: string | null | undefined) => (v ? v.replace('T', ' ').replace(
                     {r?.google_error && <small class="bad" title={r.google_error}>error: {r.google_error.slice(0, 80)}</small>}
                   </td>
                   <td>{time(r?.google_crawled_at)}</td>
-                  <td title={bv ? `${bv.hits_30d} hits in 30 days` : ''}>
-                    {bv ? time(bv.last_at) : '–'}
-                    {bv && bv.last_status !== 200 && <small class="bad"> HTTP {bv.last_status}</small>}
-                  </td>
+                  <td>{time(r?.bing_crawled_at)}</td>
                   <td>
                     <a href={r?.google_link || googleInspectLink(siteUrl, url)} target="_console" rel="noopener noreferrer">Google</a> ·
                     <a href={bingInspectLink(liveBingSite(), url)} target="_bing" rel="noopener noreferrer">Bing</a>

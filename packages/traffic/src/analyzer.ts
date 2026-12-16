@@ -85,7 +85,7 @@ export interface AnalyzerOptions {
   /** ISO code of the board's market (uppercase), for "home country". */
   homeCountry: string;
   rules: TrafficRule[];
-  /** Firewall events per IP in the window (firewall_events), for the hints. */
+  /** Firewall events per IP in the window, for the hints (empty since firewall_events was removed, D1_OPTIMIZATION_PLAN.md step 8). */
   blockedByIp?: Map<string, number>;
   minRequests?: number;
 }

@@ -53,7 +53,7 @@ const badgeTitle = (x: Badge) =>
                     {x.partly ? 'partly: ' : ''}{x.label}{x.entry ? ` · ${x.entry.created_at.slice(0, 10)} · ${x.entry.board}` : ' · legacy'}{x.entry?.expires_at ? ` · until ${x.entry.expires_at.slice(0, 10)}` : ''}
                   </span>
                 ))}
-                {covered && fw[r.key] !== undefined && <span class="badge" title="Firewall events (block or challenge) from this subnet in the same window">fw {nf.format(fw[r.key])}</span>}
+                {covered && fw[r.key] > 0 && <span class="badge" title="Firewall events (block or challenge) from this subnet in the same window">fw {nf.format(fw[r.key])}</span>}
               </td>
               <td class="num">{nf.format(r.requests)}</td>
               <td class={`num ${r.sent > 0 ? 'warn' : ''}`}>{nf.format(r.sent)}</td>

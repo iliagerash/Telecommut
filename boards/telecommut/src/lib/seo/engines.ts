@@ -6,7 +6,7 @@
  * board's URL-prefix property https://<board>/). Quota: 2,000 inspections a
  * day and 600 a minute per property.
  * Bing: only the link to Bing Webmaster's URL inspection (its API throttles
- * hard); the last Bingbot crawl comes from page_crawls.
+ * hard); the last Bingbot crawl is stamped by the Worker (seo_pages.bing_crawled_at, lib/edge/crawl-stamps.ts).
  */
 
 const enc = encodeURIComponent;
