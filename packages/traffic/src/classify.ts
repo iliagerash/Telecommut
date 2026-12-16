@@ -63,12 +63,12 @@ export const ASN_GROUPS: Record<string, { asns: number[]; action: 'no-ads' | 'al
       // Alibaba, Tencent, Equinix
       16509, 14618, 8987, 8075, 396982, 15169, 43515, 19527, 396178, 14061, 24940, 213230, 212317, 16276, 63949, 20473, 31898,
       45102, 132203, 15830,
-      // Datacamp/CDN77, M247, Leaseweb, UpCloud, netcup, Scaleway, Zenlayer, G-Core, Hostinger, Contabo, IONOS, Server Central
+      // Datacamp/CDN77, M247, Leaseweb, UpCloud, netcup, Scaleway, Zenlayer, G-Core, Hostinger, Contabo, IONOS, ColoCrossing, EGIHosting
       212238, 60068, 9009, 33970, 393886, 395954, 59253, 30633, 60781, 27411, 394380, 396362, 7203, 25697, 214996, 197540,
-      12876, 21859, 62610, 29752, 199524, 47583, 141995, 8560, 23352,
+      12876, 21859, 62610, 29752, 199524, 47583, 141995, 8560, 36352, 18779,
     ],
     action: 'no-ads',
-    note: 'cloud and hosting networks (AWS, Azure, Google, DigitalOcean, Hetzner, OVH, Linode, Vultr, Oracle, Alibaba, Tencent, Equinix, Datacamp, M247, Leaseweb, UpCloud, netcup, Scaleway, Zenlayer, G-Core, Hostinger, Contabo, IONOS)',
+    note: 'cloud and hosting networks (AWS, Azure, Google, DigitalOcean, Hetzner, OVH, Linode, Vultr, Oracle, Alibaba, Tencent, Equinix, Datacamp, M247, Leaseweb, UpCloud, netcup, Scaleway, Zenlayer, G-Core, Hostinger, Contabo, IONOS, ColoCrossing, EGIHosting)',
   },
   meta: { asns: [32934], action: 'no-ads', note: 'Meta' },
   indeed: { asns: [13213, 39572, 29854, 198717], action: 'allow-no-ads', note: 'Indeed scrapes without identifying itself (mycarriera)' },

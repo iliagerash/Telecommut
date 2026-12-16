@@ -1,4 +1,30 @@
 User-agent: *
 Disallow: /cdn-cgi
+Disallow: /api/
+Disallow: /internal/
+Disallow: /auth/
+Disallow: /app/
+Disallow: /admin
+Disallow: /b
+Disallow: /resumes
+
+# SEO and AI-search crawlers that bring no visitors (D1_OPTIMIZATION_PLAN.md step 4 item 6)
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: SofyaBot
+Disallow: /
+
+User-agent: ExaSearchBot
+Disallow: /
+
+User-agent: ShapBot
+Disallow: /
+
+User-agent: DataForSeoBot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
 
 Sitemap: https://telecommut.com/sitemap.xml

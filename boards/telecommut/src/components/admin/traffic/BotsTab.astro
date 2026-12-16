@@ -169,7 +169,7 @@ const activeNow = times.filter((t) => t.last >= hourAgo).length;
   <h3>Large Offenders: Networks ({asn6.length})</h3>
   <AsnTable rows={asn6} badges={asnBadges} dest={dest} />
 
-  <p class="muted"><small>Got GA and Ads: a /24 or /64 sent the GA and ad guard ≥ {SENT_MIN_REQUESTS} times, with no tracked visit and almost no real-user pages (account, login, apply). An upper bound: the page still checks the browser and waits for the first input. These are the gate's misses.</small></p>
+  <p class="muted"><small>Got GA and Ads: a /24 or /64 sent the GA and ad guard ≥ {SENT_MIN_REQUESTS} times (not counting user agents that call themselves bots, such as Jooblebot or curl: they run no script), with no tracked visit and almost no real-user pages (account, login, apply). An upper bound: the page still checks the browser and waits for the first input. These are the gate's misses.</small></p>
   <p class="muted"><small>Large Offenders: a /24, /64 or ASN with ≥ {nf.format(OFFENDER_PER_DAY)} requests a day ({nf.format(offenderMin(w.yesterday))} yesterday, {nf.format(offenderMin(w.last6h))} in 6 hours), whatever it got. Uncached: requests the Worker rendered, the ones that cost. Named and verified crawlers (Googlebot, Bingbot, Applebot, the OpenAI bots ...) are not counted anywhere. Greyed: covered by a block rule. Select part of a user agent to block it.</small></p>
 </section>
 

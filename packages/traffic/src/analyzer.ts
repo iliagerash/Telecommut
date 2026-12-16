@@ -158,8 +158,11 @@ export const offenderMin = (w: Window) => Math.max(1, Math.round((OFFENDER_PER_D
 
 /** Requests that are not a named or verified crawler. */
 const NOT_CRAWLER = ` AND ${COL.verifiedBotCategory} = '' AND (${COL.crawler} = '' OR ${COL.crawler} = 'Other bots')`;
-/** The page went out with the GA and ad guard (before the `ga` column, 2026-12-15: with ads). */
-const SENT = `(${COL.ga} = '1' OR ${COL.ads} = 'ads')`;
+/**
+ * The page went out with the GA and ad guard (before the `ga` column, 2026-12-15: with ads) to a user agent that is no
+ * bot of any kind: a self-declared bot ("Other bots", e.g. Jooblebot, curl) runs no script, so the guard never loads.
+ */
+const SENT = `((${COL.ga} = '1' OR ${COL.ads} = 'ads') AND ${COL.crawler} = '')`;
 const UNCACHED = `${COL.cache} IN ('miss', 'bypass')`;
 
 export type BotList = 'sent' | 'offender';
