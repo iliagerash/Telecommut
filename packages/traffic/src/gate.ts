@@ -29,13 +29,6 @@ export interface GateRequest {
   rateExceeded: boolean;
 }
 
-/** A rule saved in /admin (traffic_rules). The gate no longer reads them (2026-12-15); the admin still lists them until §6. */
-export interface TrafficRule {
-  kind: 'ip' | 'cidr' | 'asn' | 'ua';
-  value: string;
-  action: 'no-ads' | 'allow-no-ads' | 'good';
-}
-
 export interface GateDecision {
   /** The page may load GA and the ads: the guard stays, tagged for the page's checks, and so does the ad markup. */
   ok: boolean;

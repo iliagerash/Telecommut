@@ -16,12 +16,17 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { boardArg, fmtDuration, jobBoards, loadEnv, progress, ROOT } from './lib/env.mjs';
+import { boardArg, fmtDuration, jobBoards, loadEnv, progress } from './lib/env.mjs';
 
 const argv = process.argv.slice(2);
 const dryRun = argv.includes('--dry-run');
 const boards = argv.includes('--board') ? [boardArg(argv)] : jobBoards();
-const DATASET = /export const DATASET = '([^']+)'/.exec(readFileSync(path.join(ROOT, 'packages/traffic/src/analyzer.ts'), 'utf8'))[1];
+/** The board's TRAFFIC dataset, from its wrangler.jsonc (the Worker's one row per request). */
+const dataset = (board) => {
+  const m = /"binding": "TRAFFIC", "dataset": "([^"]+)"/.exec(readFileSync(path.join(board.path, 'wrangler.jsonc'), 'utf8'));
+  if (!m) throw new Error(`${board.dir}/wrangler.jsonc: no TRAFFIC dataset`);
+  return m[1];
+};
 const PER_FILE = 1000;
 const tmp = mkdtempSync(path.join(tmpdir(), 'backfill-crawls-'));
 const started = Date.now();
@@ -74,6 +79,7 @@ for (const board of boards) {
     continue;
   }
   const where = `index1 = ${q(board.name)}`;
+  const DATASET = dataset(board);
 
   // Hub pages: the key is the path, or `//<host><path>` on a city or country host (lib/seo/hubs.ts).
   const stored = new Map(d1Read(board, 'SELECT path, bing_crawled_at FROM seo_pages').map((r) => [r.path, r.bing_crawled_at]));

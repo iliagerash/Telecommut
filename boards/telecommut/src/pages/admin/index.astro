@@ -1,9 +1,8 @@
 ---
-/** /admin: one screen to see whether the board is running (jobs and imports, people, apply clicks, crawlers), laid out as Workus's overview. */
+/** /admin: one screen to see whether the board is running (jobs and imports, people, apply clicks), laid out as Workus's overview. */
 import { aeQuery } from '@telecommut/traffic/ae.ts';
-import { KEY_CRAWLERS } from '@telecommut/traffic/classify.ts';
 import Admin from '@/layouts/AdminPage.astro';
-import { cfAccess, clickWhere, crawlerStats, isBotClick } from '@/lib/admin/analytics';
+import { cfAccess, clickWhere, isBotClick } from '@/lib/admin/analytics';
 import { formatAge, lastRun, minutesSince, n } from '@/lib/admin/data';
 import { boardDb } from '@/lib/admin/db';
 import { readBool } from '@/lib/env';
@@ -33,9 +32,6 @@ if (readBool('IMPORT_ENABLED') && (importEvery === null || importEvery > 6 * 60)
 const expireAge = minutesSince(exp?.at);
 if (expireAge === null || expireAge > 30 * 60) warnings.push(`Expiry last ran ${formatAge(expireAge)}`);
 
-const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-const crawlY = (await crawlerStats(2).catch(() => [])).filter((r) => r.day === yesterday);
-const crawlSum = (fn: (c: string) => boolean) => crawlY.filter((r) => fn(r.crawler)).reduce((a, r) => a + r.requests, 0);
 
 type Row = Record<string, string | number>;
 const access = cfAccess();
@@ -86,10 +82,4 @@ if (access) {
     </div>
   )}
 
-  {crawlY.length > 0 && (
-    <p class="muted">
-      Crawlers yesterday: Bingbot {n(crawlSum((c) => c === 'Bingbot'))} · AI assistants {n(crawlSum((c) => KEY_CRAWLERS.includes(c) && c !== 'Bingbot'))}
-      · all crawlers {n(crawlSum(() => true))} · <a href="/admin/traffic?tab=crawlers">Details →</a>
-    </p>
-  )}
 </Admin>

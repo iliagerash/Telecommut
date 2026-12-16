@@ -21,7 +21,6 @@ import { fetchChromeStable } from "@telecommut/traffic/rollup.ts";
 import { readVisit, visitCookie } from "@telecommut/traffic/visit.ts";
 
 import { sessionCookieName } from "@/auth";
-import { expireWafEntries } from "@/lib/admin/waf";
 import { consumeCvParses, type CvParseMessage } from "@/lib/cv/service";
 import { refreshSeo } from "@/lib/seo/refresh";
 import { cacheMeta, lookup, normalizedUrl, refreshInBackground, store, toClient, type CacheState } from "@/lib/edge/cache";
@@ -195,7 +194,6 @@ async function scheduled(env: Bindings): Promise<Record<string, unknown>> {
     ).bind(String(chrome), now).run();
     out.chrome_stable = chrome;
   }
-  out.waf = await expireWafEntries().catch((err) => ({ error: String(err) }));
   return out;
 }
 
