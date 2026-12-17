@@ -61,6 +61,34 @@ if (!Astro.isPrerendered) {
     initialUserImage = "";
   }
 }
+
+/*
+ * The guard script (<script is:inline data-ga> below) is served without comments, so the page doesn't explain its checks to anyone reading it.
+ * What it does, in the order of the code:
+ * - The guard for Google Analytics 4 (JBP §7.4) and the ads (BOT_TRAFFIC_PLAN §3): one set of checks for both.
+ *   Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise). gtag.js and adsbygoogle.js
+ *   load only after the visitor's first real input (GA_ON_INTERACTION; when it is off, both on idle), and not at all
+ *   for a browser that contradicts its own request: scripted browsers load a page and leave, so they reach neither.
+ *   The Worker drops this script for requests the gate refuses (packages/traffic/src/gate.ts), and strips the ad slots
+ *   when ads are refused; the slots' push calls queue in window.adsbygoogle until the script arrives.
+ * - gtag() pushes the arguments object itself, not an array: gtag.js needs it that way.
+ * - Ads: only where ad slots are left on the page (an input can come before the body is parsed: then at DOMContentLoaded).
+ * - A browser that contradicts its own request is a scripted one: automation flag, a User-Agent other than the one the
+ *   request carried (the Worker writes it into data-ga-ua), a phone's User-Agent on a desktop platform or without touch,
+ *   an iPhone/iPad User-Agent in a Chromium, or a clock at another UTC offset than the request's IP.
+ * - Every iOS browser (Chrome's CriOS included) is WebKit, which has no userAgentData: an iPhone UA with it is a
+ *   Chromium emulating one (the "Chicago/Frankfurt 375x812" bot).
+ * - The browser's clock at another UTC offset than the request's IP (the Worker writes cf.timezone into
+ *   data-ga-tz): fetched through a home proxy, run in a data centre elsewhere. Offsets, not names, so
+ *   neighbouring zones match; an unknown zone skips the check.
+ * - A browser whose checks throw (the catch in `fake`) is judged by the checks that ran before.
+ * - A visit that passed (the checks and a first real input) loads both at once on its later pages, until 30 minutes
+ *   after its last page view, as the server's visit cookie. sessionStorage: this tab and this host only (a city
+ *   subdomain waits for its own first input). The checks above still run on every page.
+ * - With sessionStorage blocked there is no remembered pass,
+ *   and the next page waits for input again.
+ * - The `if (fake)` branch is empty on purpose: a scripted browser gets neither GA nor ads.
+ */
 ---
 
 <html lang="en">
@@ -89,16 +117,8 @@ if (!Astro.isPrerendered) {
     {jsonLdString ? <script is:inline type="application/ld+json" set:html={jsonLdString} /> : null}
     {(gaId || adClient) && (
       <script is:inline data-ga={gaId ?? ''} data-wait={gaOnInteraction ? 'input' : 'idle'} data-ad-client={adClient}>
-        // The guard for Google Analytics 4 (JBP §7.4) and the ads (BOT_TRAFFIC_PLAN §3): one set of checks for both.
-        // Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise). gtag.js and adsbygoogle.js
-        // load only after the visitor's first real input (GA_ON_INTERACTION; when it is off, both on idle), and not at all
-        // for a browser that contradicts its own request: scripted browsers load a page and leave, so they reach neither.
-        // The Worker drops this script for requests the gate refuses (packages/traffic/src/gate.ts), and strips the ad slots
-        // when ads are refused; the slots' push calls queue in window.adsbygoogle until the script arrives.
         const guard = document.currentScript.dataset, gaId = guard.ga, wait = guard.wait, adClient = guard.adClient;
         window.dataLayer = window.dataLayer || [];
-        // gtag.js needs the arguments object itself, not an array.
-        // eslint-disable-next-line prefer-rest-params
         function gtag() { dataLayer.push(arguments); }
         gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied',
           region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH'] });
@@ -117,7 +137,6 @@ if (!Astro.isPrerendered) {
           gaLoaded = true;
           addScript('https://www.googletagmanager.com/gtag/js?id=' + gaId);
         }
-        // Ads: only where ad slots are left on the page (an input can come before the body is parsed: then at DOMContentLoaded).
         function adsLoad() {
           if (adsLoaded || !adClient) return;
           if (document.readyState === 'loading') return void document.addEventListener('DOMContentLoaded', adsLoad);
@@ -125,9 +144,6 @@ if (!Astro.isPrerendered) {
           adsLoaded = true;
           addScript('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + adClient, true);
         }
-        // A browser that contradicts its own request is a scripted one: automation flag, a User-Agent other than the one the
-        // request carried (the Worker writes it into data-ga-ua), a phone's User-Agent on a desktop platform or without touch,
-        // an iPhone/iPad User-Agent in a Chromium, or a clock at another UTC offset than the request's IP.
         const fake = (function () {
           try {
             const n = navigator, ua = n.userAgent, sent = guard.gaUa, d = n.userAgentData;
@@ -138,12 +154,7 @@ if (!Astro.isPrerendered) {
               if (/^(Win|Mac)/.test(n.platform || '')) return true;
               if (d && d.platform && /^(Windows|macOS|Linux|Chrome OS)$/.test(d.platform)) return true;
             }
-            // Every iOS browser (Chrome's CriOS included) is WebKit, which has no userAgentData: an iPhone UA with it is a
-            // Chromium emulating one (the "Chicago/Frankfurt 375x812" bot).
             if (/iPhone|iPad|iPod/.test(ua) && 'userAgentData' in n) return true;
-            // The browser's clock at another UTC offset than the request's IP (the Worker writes cf.timezone into
-            // data-ga-tz): fetched through a home proxy, run in a data centre elsewhere. Offsets, not names, so
-            // neighbouring zones match; an unknown zone skips the check.
             const tz = guard.gaTz;
             if (tz) {
               const off = function (z) {
@@ -155,7 +166,6 @@ if (!Astro.isPrerendered) {
               if (mine && theirs && mine !== theirs) return true;
             }
           } catch {
-            // a browser that throws here is judged by the other checks
           }
           return false;
         })();
@@ -163,26 +173,20 @@ if (!Astro.isPrerendered) {
           gaLoad();
           adsLoad();
         }
-        // A visit that passed (the checks and a first real input) loads both at once on its later pages, until 30 minutes
-        // after its last page view, as the server's visit cookie. sessionStorage: this tab and this host only (a city
-        // subdomain waits for its own first input). The checks above still run on every page.
         const passedKey = 'guard-passed';
         let passed = false;
         try {
           const passedAt = Number(sessionStorage.getItem(passedKey));
           passed = passedAt > 0 && Date.now() - passedAt < 1800000;
         } catch {
-          // storage blocked: no remembered pass
         }
         function remember() {
           try {
             sessionStorage.setItem(passedKey, String(Date.now()));
           } catch {
-            // storage blocked: the next page waits for input again
           }
         }
         if (fake) {
-          // neither GA nor ads
         } else if (passed) {
           remember();
           load();
