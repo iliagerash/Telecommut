@@ -5,7 +5,7 @@
   "compatibility_flags": ["nodejs_compat"],
   // The Worker entry (src/worker.ts): page cache, ad gate and request log around Astro, and the cron rollups.
   "main": "./src/worker.ts",
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   // Option 2 (JBP §4.4): no Cloudflare Worker cache in front of the Worker; it caches pages itself
   // with the Cache API, so it sees every request.
   "cache": { "enabled": false },
