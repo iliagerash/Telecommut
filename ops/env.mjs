@@ -6,10 +6,20 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { boardArg, getBoard, loadEnv, workerVars } from './lib/env.mjs';
+import { googleKey } from './lib/google-key.mjs';
 
 export function syncDevVars(query) {
   const board = typeof query === 'object' ? query : getBoard(query);
   const vars = workerVars(loadEnv(board, { dev: true }));
+  // GOOGLE_KEY_PLAN.md step 3: .env holds the key file's path, the Worker reads the key's JSON. A bad setting only leaves it out here.
+  if (vars.GOOGLE_SERVICE_JSON) {
+    try {
+      vars.GOOGLE_SERVICE_JSON = JSON.stringify(googleKey(vars));
+    } catch (err) {
+      delete vars.GOOGLE_SERVICE_JSON;
+      console.warn(`.dev.vars without GOOGLE_SERVICE_JSON: ${err.message}`);
+    }
+  }
   const body = Object.entries(vars)
     .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
     .join('\n');

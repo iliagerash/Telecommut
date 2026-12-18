@@ -107,7 +107,7 @@ export function getBoard(query) {
 /** Variables that must never be passed as plain Worker vars. */
 export const SECRETS = new Set([
   'AGG_DB_PASSWORD', 'INDEXNOW_KEY', 'INTERNAL_API_TOKEN', 'GOOGLE_CLIENT_SECRET',
-  'CF_ANALYTICS_TOKEN', 'ADMIN_EMAILS', 'CF_WAF_TOKEN', 'CF_LISTS_TOKEN', 'CF_PURGE_TOKEN', 'CF_OPS_TOKEN',
+  'CF_ANALYTICS_TOKEN', 'ADMIN_EMAILS', 'CF_WAF_TOKEN', 'CF_LISTS_TOKEN', 'CF_PURGE_TOKEN', 'CF_OPS_TOKEN', 'GOOGLE_SERVICE_JSON',
   ]);
 
 /**
@@ -122,6 +122,8 @@ const WORKER_VARS = new Set([
   'ADMIN_EMAILS', 'CLOUDFLARE_ACCOUNT_ID', 'CF_ANALYTICS_TOKEN', 'CF_WAF_TOKEN', 'CF_LISTS_TOKEN', 'CF_LIST_NAME',
   // page cache purges: a Cache Purge token; CF_ZONE_ID is an optional override (the Worker looks the zone up from its domain)
   'CF_ZONE_ID', 'CF_PURGE_TOKEN',
+  // /admin/seo: Google URL Inspection (the key's JSON; .env holds the key file's path, GOOGLE_KEY_PLAN.md step 3)
+  'GOOGLE_SERVICE_JSON',
   // ad gate: override for the current stable Chrome major (else the cron fetches it)
   'BROWSER_MAX_CHROME',
   'HETZNER_INFERENCE_TOKEN',

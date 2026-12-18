@@ -9,3 +9,5 @@
 # Weekly: duplicates (the importer already skips them, this catches user posts), then orphaned employer logos.
 10 5 * * 0     $HOME/Telecommut/ops/cron.sh dedupe >/dev/null 2>&1
 30 5 * * 0     $HOME/Telecommut/ops/cron.sh logos  >/dev/null 2>&1
+# Google's Indexing API (SEO_AIO_PLAN.md step 11): the day's jobs with GOOGLE_INDEXING_ENABLED=true, after Google's quota resets.
+55 9 * * *     $HOME/Telecommut/ops/cron.sh indexing >/dev/null 2>&1

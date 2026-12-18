@@ -2,8 +2,9 @@
  * Google's URL Inspection API behind /admin/seo, and links to both engines' inspection tools.
  *
  * Google: Search Console URL Inspection API with a service account
- * (GOOGLE_SERVICE_JSON, the key file's JSON; the account added as a user of the
- * board's URL-prefix property https://<board>/). Quota: 2,000 inspections a
+ * (GOOGLE_SERVICE_JSON, the key file's JSON, put into the Worker from the path in
+ * .env, GOOGLE_KEY_PLAN.md; the account an owner of the board's URL-prefix
+ * property https://<board>/). Quota: 2,000 inspections a
  * day and 600 a minute per property.
  * Bing: only the link to Bing Webmaster's URL inspection (its API throttles
  * hard); the last Bingbot crawl is stamped by the Worker (seo_pages.bing_crawled_at, lib/edge/crawl-stamps.ts).

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
@@ -121,7 +122,7 @@ function parseMicrosoftDate(dateString) {
 }
 
 async function resolveGoogleServiceJsonPath() {
-  const configured = (process.env.GOOGLE_SERVICE_JSON ?? "").trim();
+  const configured = (process.env.GOOGLE_SERVICE_JSON ?? "").trim().replace(/^~(?=\/|$)/, os.homedir()); // GOOGLE_KEY_PLAN.md step 5: the key file's path, ~ allowed
   const candidates = [];
   if (configured) {
     candidates.push(path.isAbsolute(configured) ? configured : path.resolve(process.cwd(), configured));

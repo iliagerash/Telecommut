@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createSign } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
@@ -89,7 +90,7 @@ function encodeBase64Url(input) {
 }
 
 async function resolveGoogleServiceJsonPath() {
-  const configured = optionalEnv("GOOGLE_SERVICE_JSON");
+  const configured = optionalEnv("GOOGLE_SERVICE_JSON").replace(/^~(?=\/|$)/, os.homedir()); // GOOGLE_KEY_PLAN.md step 5: the key file's path, ~ allowed
   const candidates = [];
   if (configured) {
     candidates.push(path.isAbsolute(configured) ? configured : path.resolve(process.cwd(), configured));

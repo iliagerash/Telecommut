@@ -81,7 +81,7 @@ const time = (v: string | null | undefined) => (v ? v.replace('T', ' ').replace(
 <Admin title="SEO">
   {message && <p class="ok">{message}</p>}
   {error && <p class="bad">{error}</p>}
-  {!e.GOOGLE_SERVICE_JSON && <p class="warn">Google is off: set the Worker secret <code>GOOGLE_SERVICE_JSON</code> (service account key JSON; add the account as a user of the property <code>{siteUrl}</code> in Search Console).</p>}
+  {!e.GOOGLE_SERVICE_JSON && <p class="warn">Google is off: set <code>GOOGLE_SERVICE_JSON</code> in .env to the key file's path and run <code>ops/secrets-put.mjs</code> (add the account as an owner of the property <code>{siteUrl}</code> in Search Console).</p>}
   {!bingLogged && <p class="warn">No Bingbot visit stamped yet: the Bing column fills as verified Bingbot visits the hub pages (at most once a day per page).</p>}
 
   <form method="post" class="inline" data-ajax data-refresh="#seo-table">
