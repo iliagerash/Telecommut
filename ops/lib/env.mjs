@@ -124,6 +124,9 @@ const WORKER_VARS = new Set([
   'CF_ZONE_ID', 'CF_PURGE_TOKEN',
   // ad gate: override for the current stable Chrome major (else the cron fetches it)
   'BROWSER_MAX_CHROME',
+  'HETZNER_INFERENCE_TOKEN',
+  // CV parsing (2026-12-17): Hetzner's Inference API (Qwen4) first, Workers AI's Mistral Small without it or as the fallback (secret)
+  'HETZNER_INFERENCE_TOKEN',
 ]);
 
 /** Token for /internal/* on local dev servers when .env sets none. */

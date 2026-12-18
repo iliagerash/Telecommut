@@ -36,4 +36,10 @@ export default [
       },
     },
   },
+  {
+    // The GA guard's gtag() must push the arguments object itself: gtag.js reads it, and a rest-parameter array breaks it. The rule is
+    // turned off here, not by a comment, because the inline script (and any comment in it) is served to every visitor.
+    files: ["src/layouts/PublicLayout.astro", "src/layouts/PublicLayout.astro/**"],
+    rules: { "prefer-rest-params": "off" },
+  },
 ];

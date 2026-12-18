@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanMarkdown, CvError, cvFileToText, parseCvText, readableText } from "../src/lib/cv/parse";
+import { CV_MODEL, CvError, cvFileToText, decodeModelJson, HETZNER_MODEL, parseCvText, readableText, repairJson } from "../src/lib/cv/parse";
 import { resumeFromCv } from "../src/lib/cv/resume";
 
 const CV = [
@@ -15,9 +15,8 @@ const CV = [
   "Skills: Excel, SQL, Xero",
 ].join("\n");
 
-const fakeAi = (answer: unknown, markdown = CV) =>
+const fakeAi = (answer: unknown) =>
   ({
-    toMarkdown: async () => [{ format: "markdown", data: markdown }],
     run: async () => ({ response: typeof answer === "string" ? answer : JSON.stringify(answer), usage: { prompt_tokens: 10, completion_tokens: 20 } }),
   }) as unknown as Ai;
 
@@ -30,20 +29,16 @@ describe("CV text", () => {
     expect(readableText(CV)).toBe(true);
   });
 
-  it("drops the converter's metadata and page markers", () => {
-    const md = "## Metadata\n- PDFFormatVersion: 1.4\n- Creator: Word\n\n### Page 1\nJane Example\n### Page 2\nMore";
-    expect(cleanMarkdown(md)).toMatch(/^Jane Example\s+More$/);
-  });
-
   it("refuses other file types and files without text", async () => {
-    await expect(cvFileToText(fakeAi({}), new File(["x"], "cv.exe"))).rejects.toMatchObject({ code: "unsupported" });
-    await expect(cvFileToText(fakeAi({}, "tiny"), new File(["x"], "cv.pdf"))).rejects.toBeInstanceOf(CvError);
+    await expect(cvFileToText(new File(["x"], "cv.exe"))).rejects.toMatchObject({ code: "unsupported" });
+    await expect(cvFileToText(new File(["x"], "cv.pdf"))).rejects.toBeInstanceOf(CvError);
   });
 
-  it("reads the text through toMarkdown", async () => {
-    const out = await cvFileToText(fakeAi({}), new File(["%PDF"], "cv.pdf"));
-    expect(out.via).toBe("tomarkdown");
-    expect(out.text).toContain("Jane Example");
+  it("repairs a quote inside a value and leaves a valid answer alone", () => {
+    expect(decodeModelJson('{"summary":"Known as "the fixer", reliable","title":"Engineer"}')?.summary).toBe('Known as "the fixer", reliable');
+    expect(decodeModelJson("```json\n{\"title\":\"Engineer\"}\n```")?.title).toBe("Engineer");
+    const valid = '{"a":"x \\"y\\" z","b":[1,2]}';
+    expect(repairJson(valid)).toBe(valid);
   });
 });
 
@@ -66,6 +61,36 @@ describe("CV parse", () => {
     const empty = { ...answer, name: "Nobody Atall", experience: [{ ...answer.experience[0], title: "Zzz", company: "Qqq" }], education: [] };
     await expect(parseCvText(fakeAi(empty), CV, categories)).rejects.toMatchObject({ code: "parse_failed" });
     await expect(parseCvText(fakeAi("not json"), CV, categories)).rejects.toMatchObject({ code: "parse_failed" });
+  });
+});
+
+describe("CV parse providers", () => {
+  const answer = {
+    name: "Jane Example", phone: "", title: "Accountant", summary: "", city: "", country: "", category_ids: [9],
+    employment_types: [], salary: { amount: null, currency: "", period: "" }, skills: ["Excel"], languages: [],
+    experience: [{ title: "Senior accountant", company: "Example Ltd", start: "2019", end: "", current: true, description: "" }], education: [], sections: [],
+  };
+  const withFetch = async <T>(reply: (url: string, init: RequestInit) => Response, fn: () => Promise<T>): Promise<T> => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => reply(String(url), init)) as typeof fetch;
+    try { return await fn(); } finally { globalThis.fetch = real; }
+  };
+
+  it("asks Qwen4 on Hetzner first when the board has a token", async () => {
+    let body: Record<string, unknown> = {};
+    const { usage } = await withFetch((_url, init) => {
+      body = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }], usage: { prompt_tokens: 100, completion_tokens: 80 } }));
+    }, () => parseCvText(fakeAi("Workers AI must not answer"), CV, categories, { hetznerToken: "tok" }));
+    expect(body.model).toBe(HETZNER_MODEL);
+    expect(usage.provider).toBe("hetzner");
+  });
+
+  it("falls back to Workers AI when Hetzner fails", async () => {
+    const { usage, cv } = await withFetch(() => new Response("cap reached", { status: 429 }), () => parseCvText(fakeAi(answer), CV, categories, { hetznerToken: "tok" }));
+    expect(usage.provider).toBe("cloudflare");
+    expect(usage.model).toBe(CV_MODEL);
+    expect(cv.title).toBe("Accountant");
   });
 });
 

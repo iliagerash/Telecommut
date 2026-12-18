@@ -1,11 +1,11 @@
 /**
  * CV upload → parsed resume fields, around lib/cv/parse.ts: the daily cap, the pending `cv_parses` row the browser polls,
- * the CV_PARSE queue (production) or an in-request parse (`astro dev`, which runs no queue consumer), and the `ai_calls` log.
+ * the CV_PARSE queue (production) or an in-request parse (`astro dev`, which runs no queue consumer), and the `llm_calls` log (as Workus's).
  */
 import { boardDb } from "@/lib/admin/db";
 import { randomToken, sha256Hex } from "@/auth";
 import { bindings, readEnv } from "@/lib/env";
-import { CV_MODEL, CvError, cvFileToText, parseCvText, type CvCategory, type ParsedCv } from "@/lib/cv/parse";
+import { CV_MODEL, CvError, HETZNER_MODEL, cvFileToText, parseCvText, type CvCategory, type ParsedCv, type ParseUsage } from "@/lib/cv/parse";
 
 const RESULT_MINUTES = 10;
 
@@ -20,10 +20,20 @@ export interface CvParseMessage {
 
 const iso = (d = new Date()) => `${d.toISOString().slice(0, 19)}Z`;
 
-async function logCall(row: { status: string; userId: number; ms?: number; inputTokens?: number | null; outputTokens?: number | null }) {
+/**
+ * One llm_calls row. A parse names the provider and model that answered (Hetzner, or Workers AI as the fallback); a parse
+ * that failed names Workers AI, which is always the last one tried. A file rejected before any model call (no text, wrong
+ * type, too large) is provider 'none' with the rejection code as its model, and is not counted against the daily limit.
+ */
+async function logCall(row: { status: string; userId: number; rejected?: boolean } & Partial<ParseUsage>) {
+  const provider = row.rejected ? "none" : (row.provider ?? "cloudflare");
+  const model = row.rejected ? row.status : (row.model ?? (provider === "hetzner" ? HETZNER_MODEL : CV_MODEL));
   await boardDb()
-    .prepare("INSERT INTO ai_calls (task, model, input_tokens, output_tokens, latency_ms, status, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind("cv_parse", CV_MODEL, row.inputTokens ?? null, row.outputTokens ?? null, row.ms ?? null, row.status, row.userId, iso())
+    .prepare(
+      `INSERT INTO llm_calls (task, provider, model, input_tokens, output_tokens, latency_ms, status, user_id, created_at)
+       VALUES ('resume_parse', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(provider, model, row.inputTokens ?? null, row.outputTokens ?? null, row.ms ?? null, row.status === "ok" ? "success" : "failed", row.userId, iso())
     .run();
 }
 
@@ -38,18 +48,18 @@ export async function startCvParse(input: { userId: number; file: File; inline: 
   if (!env.AI) throw new Error("AI binding missing");
   const db = boardDb();
   const used = await db
-    .prepare("SELECT COUNT(*) AS n FROM ai_calls WHERE user_id = ? AND task = 'cv_parse' AND status IN ('ok', 'failed', 'truncated') AND created_at > ?")
+    .prepare("SELECT COUNT(*) AS n FROM llm_calls WHERE user_id = ? AND task = 'resume_parse' AND status IN ('success', 'failed') AND provider <> 'none' AND created_at > ?")
     .bind(input.userId, iso(new Date(Date.now() - 86_400_000)))
     .first<{ n: number }>();
-  // Parses per user per 24 hours: CV_DAILY_PARSES, 5 by default.
+  // Parses per user per 24 hours: CV_DAILY_PARSES, 5 by default; rejected files don't count.
   const cap = Number(readEnv("CV_DAILY_PARSES") ?? 5) || 5;
   if ((used?.n ?? 0) >= cap) throw new CvError("rate", "daily parse limit reached");
 
   let text: string;
   try {
-    ({ text } = await cvFileToText(env.AI, input.file));
+    ({ text } = await cvFileToText(input.file));
   } catch (err) {
-    if (err instanceof CvError) await logCall({ status: err.code, userId: input.userId });
+    if (err instanceof CvError) await logCall({ status: err.code, userId: input.userId, rejected: true });
     throw err;
   }
 
@@ -71,7 +81,8 @@ export async function startCvParse(input: { userId: number; file: File; inline: 
 export async function runCvParse(ai: Ai, msg: CvParseMessage): Promise<void> {
   const db = boardDb();
   try {
-    const { cv, usage } = await parseCvText(ai, msg.text, msg.categories);
+    // With the board's Hetzner token (a secret), Qwen4 on Hetzner first (lib/cv/parse.ts).
+    const { cv, usage } = await parseCvText(ai, msg.text, msg.categories, { hetznerToken: readEnv("HETZNER_INFERENCE_TOKEN") });
     await db.prepare("UPDATE cv_parses SET status = 'done', result_json = ? WHERE token_hash = ?").bind(JSON.stringify(cv), msg.id).run();
     await logCall({ status: "ok", userId: msg.userId, ...usage });
   } catch (err) {

@@ -166,6 +166,7 @@ if (!Astro.isPrerendered) {
               if (mine && theirs && mine !== theirs) return true;
             }
           } catch {
+            return false;
           }
           return false;
         })();
@@ -174,23 +175,24 @@ if (!Astro.isPrerendered) {
           adsLoad();
         }
         const passedKey = 'guard-passed';
-        let passed = false;
+        let passed;
         try {
           const passedAt = Number(sessionStorage.getItem(passedKey));
           passed = passedAt > 0 && Date.now() - passedAt < 1800000;
         } catch {
+          passed = false;
         }
         function remember() {
           try {
             sessionStorage.setItem(passedKey, String(Date.now()));
           } catch {
+            return;
           }
         }
-        if (fake) {
-        } else if (passed) {
+        if (!fake && passed) {
           remember();
           load();
-        } else if (wait === 'input') {
+        } else if (!fake && wait === 'input') {
           const inputs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown'];
           const onInput = function (e) {
             if (!e.isTrusted) return;
@@ -199,7 +201,7 @@ if (!Astro.isPrerendered) {
             load();
           };
           inputs.forEach(function (n) { addEventListener(n, onInput, { capture: true, passive: true }); });
-        } else {
+        } else if (!fake) {
           addEventListener('load', function () { (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(load); });
         }
       </script>

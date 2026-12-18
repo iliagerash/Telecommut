@@ -42,20 +42,41 @@ export async function lastRun(task: "import" | "expire"): Promise<{ at: string; 
 
 // --- AI -----------------------------------------------------------------------------------
 
-/** Workers AI list prices for the CV model, USD per million tokens (estimate). */
+/**
+ * List prices per million tokens (estimate, USD): Workers AI's Mistral Small, and Hetzner's Qwen4 (EUR 0.055 / 0.33, taken as
+ * dollars at about 1.1).
+ */
 const PRICE_IN = 0.351;
 const PRICE_OUT = 0.555;
-export const aiCost = (input: number, output: number) => (input * PRICE_IN + output * PRICE_OUT) / 1e6;
+const HETZNER_IN = 0.06;
+const HETZNER_OUT = 0.36;
+/** One provider's tokens at its list price (USD); null for a provider priced nowhere here. 'none' (a rejected file) costs nothing. */
+export const providerCost = (provider: string, input: number, output: number): number | null =>
+  provider === "hetzner" ? (input * HETZNER_IN + output * HETZNER_OUT) / 1e6
+    : provider === "cloudflare" ? (input * PRICE_IN + output * PRICE_OUT) / 1e6
+      : provider === "none" ? 0 : null;
 
-export async function aiByDay(days = 30) {
+/** /admin/ai (Workus's AdminAiController): calls by task, provider and day, and by task and provider, over `days`; calls today. */
+export async function aiUsage(days: number) {
+  const db = boardDb();
   const since = iso(new Date(Date.now() - days * 86_400_000));
-  const { results } = await boardDb()
-    .prepare(
-      `SELECT substr(created_at, 1, 10) AS day, status, COUNT(*) AS calls,
-              COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, CAST(AVG(latency_ms) AS INTEGER) AS ms
-         FROM ai_calls WHERE created_at > ? GROUP BY day, status ORDER BY day DESC, status`,
-    )
-    .bind(since)
-    .all<{ day: string; status: string; calls: number; input: number; output: number; ms: number | null }>();
-  return results;
+  const [byDay, byTask, today] = await db.batch([
+    db.prepare(
+      `SELECT task, provider, substr(created_at, 1, 10) AS day, COUNT(*) AS calls, COALESCE(SUM(input_tokens), 0) AS input_tokens,
+              COALESCE(SUM(output_tokens), 0) AS output_tokens, SUM(status = 'failed') AS failed, SUM(status = 'rate_limited') AS rate_limited
+         FROM llm_calls WHERE created_at >= ? GROUP BY task, provider, day ORDER BY day DESC, task`,
+    ).bind(since),
+    db.prepare(
+      `SELECT task, provider, COUNT(*) AS calls, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens,
+              CAST(AVG(latency_ms) AS INTEGER) AS avg_latency_ms
+         FROM llm_calls WHERE created_at >= ? GROUP BY task, provider ORDER BY calls DESC`,
+    ).bind(since),
+    db.prepare("SELECT COUNT(*) AS n FROM llm_calls WHERE substr(created_at, 1, 10) = ?").bind(new Date().toISOString().slice(0, 10)),
+  ]);
+  type Row = { task: string; provider: string; calls: number; input_tokens: number; output_tokens: number };
+  return {
+    byDay: byDay.results as (Row & { day: string; failed: number; rate_limited: number })[],
+    byTask: byTask.results as (Row & { avg_latency_ms: number | null })[],
+    today: Number((today.results[0] as { n: number })?.n ?? 0),
+  };
 }

@@ -21,7 +21,7 @@ const [jobs, added, removed, pendingJobs, users, resumes, ai, drip, exp] = await
     now - 7 * 86400, now - 7 * 86400,
   ),
   one<{ total: number; week: number }>('SELECT COUNT(*) AS total, SUM(created_at > ?) AS week FROM resumes', now - 7 * 86400),
-  one<{ day: number; month: number; failed: number }>("SELECT SUM(created_at > ?) AS day, COUNT(*) AS month, SUM(status != 'ok') AS failed FROM ai_calls WHERE task = 'cv_parse' AND created_at > ?", new Date(Date.now() - 86_400_000).toISOString().slice(0, 19) + 'Z', new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 19) + 'Z'),
+  one<{ day: number; month: number; failed: number }>("SELECT SUM(created_at > ?) AS day, COUNT(*) AS month, SUM(status != 'success') AS failed FROM llm_calls WHERE task = 'resume_parse' AND created_at > ?", new Date(Date.now() - 86_400_000).toISOString().slice(0, 19) + 'Z', new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 19) + 'Z'),
   lastRun('import'),
   lastRun('expire'),
 ]);

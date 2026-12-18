@@ -37,8 +37,9 @@ const contact = readEnv("CONTACT_EMAIL") ?? "support@telecommut.com";
     visible until you delete it; you can delete a resume or your whole account at any time.
   </p>
   <p>
-    If you upload a resume file (PDF or Word) to fill in the form, the text of the file is read by Cloudflare Workers AI. The file is not stored, the
-    text is used only for that reading, and the result is deleted after 10 minutes at the latest. Cloudflare does not use the data to train AI models.
+    If you upload a resume file (PDF or Word) to fill in the form, the text of the file is read by an AI model at Hetzner in the EU (Germany and
+    Finland), or by Cloudflare Workers AI when Hetzner is unavailable. The file is not stored, the text is used only for that reading, and the
+    result is deleted after 10 minutes at the latest. Hetzner keeps no copy, and Cloudflare does not use the data to train AI models.
   </p>
 
   <h2>Jobs</h2>
@@ -82,7 +83,8 @@ const contact = readEnv("CONTACT_EMAIL") ?? "support@telecommut.com";
   <h2>Where your data is stored and who handles it</h2>
   <p>
     Your data is stored with Cloudflare (database, files, request log and the sending and receiving of email), which may process it in the United States
-    and other countries. Signing in with Google is subject to Google's privacy policy. We do not sell or rent personal data. We disclose it only to the
+    and other countries. Resumes you upload are read by an AI service run by Hetzner in the EU (Germany and Finland), which keeps no copy. Signing in
+    with Google is subject to Google's privacy policy. We do not sell or rent personal data. We disclose it only to the
     service providers that run Telecommut for us, when the law requires it, or to protect the rights, property or safety of our users and the public.
   </p>
 
