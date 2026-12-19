@@ -16,6 +16,9 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   await deleteAccount(Number(session.user.id));
+  // Logged without the email (it was erased), so a restore from a backup can delete the account again (BACKUP_PLAN.md D4).
+  const { logAction } = await import("@/lib/admin/data");
+  await logAction("self", "delete_user", `user:${session.user.id}`, { id: Number(session.user.id) });
   await purgeJobPages();
 
   return new Response(JSON.stringify({ ok: true }), {
