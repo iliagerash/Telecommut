@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "hubs:indexnow": "node ops/indexnow-hubs.mjs",
     "dev": "node ops/run.mjs dev",
     "preview": "node ops/run.mjs preview",
     "build": "node ops/run.mjs build",
