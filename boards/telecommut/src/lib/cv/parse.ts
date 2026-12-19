@@ -2,7 +2,7 @@
  * CV file → text → structured profile fields. The file is never stored; callers pass it in and get fields back for
  * the candidate to review.
  *
- * Since 2026-12-17 (tested on 28 CVs in Spanish, English and Greek, ~/Work/RESUME_PARSING.md):
+ * Since 2026-12-17 (tested on 28 CVs in Spanish, English and Greek, ~/Work/Docs/RESUME_PARSING.md):
  *   - text: our own, no Workers AI. A PDF is read with pdf.js by its layout (lines rebuilt from text positions, columns kept
  *     apart, a dates column kept on its lines: plain pdf.js text detached the dates of two-column CVs from their jobs); a DOCX
  *     from its XML. toMarkdown is gone: on the same CVs it gave the model nothing better.

@@ -1,6 +1,6 @@
 # Telecommut (telecommut.com): development plan
 
-The work plan for **telecommut.com**, the one board that is **already Astro** (Astro 6 SSR on `@astrojs/node`, pm2, MariaDB via Drizzle). The platform plan is `~/Work/JOB_BOARDS_PLAN.md` (**JBP §n**; the board's case study is §16.4). The reference for the platform pieces (page cache, ad gate, traffic, admin, ops, importer) is `~/Work/JobLocator` (`DEV_PLAN.md` there, JBP §18); JobDE and UJob show a finished second repo.
+The work plan for **telecommut.com**, the one board that is **already Astro** (Astro 6 SSR on `@astrojs/node`, pm2, MariaDB via Drizzle). The platform plan is `~/Work/Docs/JOB_BOARDS_PLAN.md` (**JBP §n**; the board's case study is §16.4). The reference for the platform pieces (page cache, ad gate, traffic, admin, ops, importer) is `~/Work/JobLocator` (`DEV_PLAN.md` there, JBP §18); JobDE and UJob show a finished second repo.
 
 **Approach (JBP §2, §16.4: "ported in place"):** this is not a copy of JobLocator. The existing app (pages, components, auth, resumes, moderation, services) stays and is ported; the platform pieces are copied from JobLocator **as folders** into the standard layout (`packages/core`, `packages/traffic`, `packages/db`, `boards/telecommut`, `ops/`), so later ports are a diff. Tailwind stays (JBP §2: CSS); logins moved to the platform's magic link + Google (owner, 2026-12-04).
 
