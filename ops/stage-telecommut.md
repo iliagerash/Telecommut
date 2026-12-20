@@ -25,6 +25,8 @@ Check: the test Worker's home page loads (empty lists, no jobs yet); `/internal/
 
 ## 2. Test migration (local D1 first)
 
+_Done. `ops/migrate-mysql.mjs` was retired 2026-12-20, the migration being done; the commands below are the record._
+
 ```sh
 node ops/migrate-mysql.mjs --ssh webadmin@178.156.183.172 --app-dir Telecommut/telecommut.com   # local D1, all phases except files (done 2026-12-04: 5 minutes, counts match)
 cd boards/telecommut && pnpm dev                                                                  # look at / , /jobs, a job, a category, /resumes (signed in)

@@ -15,7 +15,6 @@ Astro application for Telecommut, with MySQL + Drizzle ORM and a set of Node `.m
 
 - `boards/telecommut/` the Astro app (`src/`, `public/`, `tests/`, `wrangler.jsonc`)
 - `packages/db/migrations/` D1 migrations, generated from `src/db/schema.ts` (`pnpm db:generate`)
-- `ops/legacy/` the old Node/MariaDB scripts (import, sitemap, daily...), kept as the reference for the new ops scripts (Stage 3); not runnable
 - `DEV_PLAN.md` the migration plan and its state
 
 ## Commands

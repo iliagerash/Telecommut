@@ -106,7 +106,7 @@ export function getBoard(query) {
 
 /** Variables that must never be passed as plain Worker vars. */
 export const SECRETS = new Set([
-  'AGG_DB_PASSWORD', 'INDEXNOW_KEY', 'INTERNAL_API_TOKEN', 'GOOGLE_CLIENT_SECRET',
+  'EXPORT_API_TOKEN', 'INDEXNOW_KEY', 'INTERNAL_API_TOKEN', 'GOOGLE_CLIENT_SECRET',
   'CF_ANALYTICS_TOKEN', 'ADMIN_EMAILS', 'CF_WAF_TOKEN', 'CF_LISTS_TOKEN', 'CF_PURGE_TOKEN', 'CF_OPS_TOKEN', 'GOOGLE_SERVICE_JSON',
   ]);
 

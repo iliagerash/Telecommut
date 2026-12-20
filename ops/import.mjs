@@ -10,18 +10,19 @@
  *   Common: [--base <url>]
  *
  * A drip or backfill:
- *   1. reads candidates from the parser database of each country (TLS, user `telecommut`);
+ *   1. reads candidates from the parser's export API for each country's market (usa, canada);
  *   2. asks the site which companies already have a logo; uploads the others' (AGG_IMAGE_URL) first;
  *   3. posts the jobs to /internal/import; the Worker dedupes, sanitizes, inserts and purges the pages;
- *   4. writes back to the parser: ctime + export row for imported jobs, job_exclude + delete for duplicates;
+ *   4. tells the parser: imported jobs are acked (ctime + export row), duplicates rejected (job_exclude + delete);
  *   5. pings IndexNow for the new URLs.
  * With --dry-run nothing is posted or written back; in local dev (AGG_WRITE_BACK is forced to false) rows are posted but not marked.
  * Without --remote the target is the local dev server (http://localhost:4321); --base <url> overrides.
  * A remote drip does nothing unless IMPORT_ENABLED=true (or --force), so the cron line can be installed before launch.
  */
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
-import mysql from 'mysql2/promise';
 import { COUNTRIES, normalizeContract, resolveCategoryId } from './lib/categories.mjs';
 import { fmtDuration, getBoard, loadEnv, ROOT } from './lib/env.mjs';
 import { pingIndexNow } from './lib/indexnow.mjs';
@@ -103,51 +104,67 @@ const chunk = Number(option('chunk') ?? vars.BACKFILL_CHUNK_SIZE ?? 100);
 const maxChunks = option('max-chunks') ? Number(option('max-chunks')) : Infinity;
 const dripLimit = option('limit') ? Number(option('limit')) : importMin + Math.floor(Math.random() * (importMax - importMin + 1));
 
-for (const k of ['AGG_DB_HOST', 'AGG_DB_USERNAME', 'AGG_DB_PASSWORD', 'AGG_DESTINATION']) if (!vars[k]) throw new Error(`${k} is not set in .env`);
+for (const k of ['EXPORT_API_URL', 'EXPORT_API_TOKEN', 'AGG_DESTINATION']) if (!vars[k]) throw new Error(`${k} is not set in .env`);
 
-function connect(database) {
-  return mysql.createConnection({
-    host: vars.AGG_DB_HOST,
-    port: Number(vars.AGG_DB_PORT ?? 3306),
-    user: vars.AGG_DB_USERNAME,
-    password: vars.AGG_DB_PASSWORD,
-    database,
-    dateStrings: true,
-    ssl: {
-      ca: fs.readFileSync(path.resolve(ROOT, vars.AGG_DB_SSL_CA ?? 'ops/ca.pem')),
-      // The certificate is checked against our CA; the host is an IP, so no name check.
-      checkServerIdentity: () => undefined,
-    },
+// The export API's certificate is issued by the parser's own CA (ops/ca.pem; AGG_API_CA to override).
+const apiCa = vars.EXPORT_API_URL.startsWith('https:') ? fs.readFileSync(path.resolve(ROOT, vars.AGG_API_CA ?? 'ops/ca.pem')) : null;
+
+/** One export API call for a market (a parser database: usa, canada); POST with a JSON body. Throws on any non-2xx answer. */
+function parserApi(market, endpoint, body) {
+  const url = new URL(`/export/v1/${encodeURIComponent(market)}/${encodeURIComponent(destination)}/${endpoint}`, vars.EXPORT_API_URL);
+  const payload = JSON.stringify(body);
+  const lib = url.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = lib.request(url, {
+      method: 'POST',
+      ca: apiCa ?? undefined,
+      timeout: 120_000,
+      headers: { Authorization: `Bearer ${vars.EXPORT_API_TOKEN}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (res.statusCode < 200 || res.statusCode >= 300) reject(new Error(`export API POST ${url.pathname}: ${res.statusCode} ${text.slice(0, 300)}`));
+        else resolve(text ? JSON.parse(text) : null);
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error(`export API POST ${url.pathname}: timeout`)));
+    req.on('error', reject);
+    req.end(payload);
   });
 }
 
-/** Candidates not exported yet. Rows that would always be skipped (expired, short text) are filtered here, so they never take a slot. */
-async function candidates(conn, limit, skipIds) {
-  const params = [destination];
-  let where = 'j.destination = ? AND j.ctime IS NULL';
-  if (mode === 'drip') {
-    where += ' AND j.utime > UTC_TIMESTAMP() - INTERVAL ? HOUR';
-    params.push(windowHours);
-  } else {
-    where += ' AND j.published >= UTC_TIMESTAMP() - INTERVAL ? DAY';
-    params.push(days);
-  }
-  where += ' AND (j.expires IS NULL OR j.expires > UTC_TIMESTAMP()) AND CHAR_LENGTH(TRIM(j.description)) > ?';
-  params.push(minDescription);
-  where += ' AND NOT EXISTS (SELECT 1 FROM export e WHERE e.job_id = j.id AND e.destination = ?)';
-  params.push(destination);
-  if (skipIds.size) {
-    where += ' AND j.id NOT IN (?)';
-    params.push([...skipIds]);
-  }
-  const [rows] = await conn.query(
-    `SELECT j.id, j.site_id, j.external_id, j.url, j.category, j.position, j.description, j.salary_min, j.salary_max, j.salary_period,
-            j.contract, j.expires, c.id AS company_id, c.name AS company_name, c.logo AS company_logo
-       FROM job j JOIN company c ON j.company_id = c.id
-      WHERE ${where} ORDER BY j.id LIMIT ?`,
-    [...params, limit],
-  );
-  return rows;
+/**
+ * Candidates not exported yet. Rows that would always be skipped (expired, short text) are filtered by the API, so they never take a slot.
+ * The API's order is the one for every board: a drip takes the newest first, a backfill the oldest first.
+ */
+async function candidates(market, limit, skipIds) {
+  const res = await parserApi(market, 'jobs', {
+    mode,
+    window_hours: windowHours,
+    backfill_days: days,
+    min_description: minDescription,
+    exclude: [...skipIds],
+    limit,
+  });
+  return res.jobs.map((j) => ({
+    id: j.id,
+    position: j.title,
+    category: j.category,
+    url: j.apply_url,
+    description: j.description_html,
+    salary_min: j.salary_min,
+    salary_max: j.salary_max,
+    salary_period: j.salary_period,
+    // The schema.org employment type (FULL_TIME …); normalizeContract turns it into the board's code.
+    contract: j.employment_type,
+    // ISO UTC → 'YYYY-MM-DD HH:MM:SS', the old query's shape; the payload turns it back into ISO with Z, as before.
+    expires: j.valid_through ? String(j.valid_through).replace('T', ' ').replace(/(\.\d+)?(Z|[+-]00:00)$/, '') : null,
+    company_id: j.company.id,
+    company_name: j.company.name,
+    company_logo: j.company.logo,
+  }));
 }
 
 /** The logo path on the site for each parser company id: existing ones, then newly uploaded. */
@@ -176,72 +193,61 @@ const newUrls = [];
 const skipIds = new Map(COUNTRIES.map((c) => [c.database, new Set()]));
 
 for (const country of COUNTRIES) {
-  const conn = await connect(country.database);
-  try {
-    let remaining = mode === 'drip' ? dripLimit : Infinity;
-    for (let n = 0; n < (mode === 'drip' ? 1 : maxChunks) && remaining > 0; n++) {
-      const rows = await candidates(conn, Math.min(mode === 'drip' ? dripLimit : chunk, remaining), skipIds.get(country.database));
-      if (!rows.length) break;
-      totals.candidates += rows.length;
-      log(`[${country.database}] chunk ${n + 1}: ${rows.length} candidates`);
-      if (dryRun) {
-        for (const r of rows) log(`  [dry run] ${r.position} @ ${r.company_name} (parser job ${r.id})`);
-        rows.forEach((r) => skipIds.get(country.database).add(r.id));
-        remaining -= rows.length;
-        continue;
-      }
-      const logos = await resolveLogos(rows);
-      const jobs = rows.map((r) => {
-        const min = Number(r.salary_min ?? 0) || 0;
-        const max = Number(r.salary_max ?? 0) || 0;
-        return {
-          url: r.url ?? '',
-          category_id: resolveCategoryId(r.category, r.position),
-          country_id: country.id,
-          position: r.position ?? '',
-          company_name: r.company_name ?? '',
-          company_logo: logos.get(r.company_id) ?? '',
-          description: String(r.description ?? '').trim(),
-          salary_min: min,
-          salary_max: max !== min ? max : 0,
-          salary_period: r.salary_period ?? '',
-          currency: country.currency,
-          contract_code: normalizeContract(r.contract),
-          expires: r.expires ? `${r.expires.replace(' ', 'T')}Z` : null,
-        };
-      });
-      const { results } = await api('/internal/import', { body: { jobs } });
-      const imported = [];
-      const duplicates = [];
-      results.forEach((res, i) => {
-        const row = rows[i];
-        if (res.status === 'inserted') {
-          imported.push(row);
-          newUrls.push(`${base}/jobs/${res.id}`);
-        } else if (res.status === 'duplicate') duplicates.push(row);
-        else skipIds.get(country.database).add(row.id);
-      });
-      totals.inserted += imported.length;
-      totals.duplicates += duplicates.length;
-      totals.invalid += results.length - imported.length - duplicates.length;
-      if (writeBackOn) {
-        if (imported.length) {
-          await conn.query('UPDATE job SET ctime = UTC_TIMESTAMP() WHERE id IN (?)', [imported.map((r) => r.id)]);
-          await conn.query('INSERT IGNORE INTO export (job_id, destination, site_id, dt) VALUES ?', [imported.map((r) => [r.id, destination, r.site_id, new Date().toISOString().slice(0, 19).replace('T', ' ')])]);
-        }
-        if (duplicates.length) {
-          await conn.query('DELETE FROM job WHERE id IN (?)', [duplicates.map((r) => r.id)]);
-          await conn.query('INSERT INTO job_exclude (site_id, external_id, reason, dt) VALUES ?', [duplicates.map((r) => [r.site_id, r.external_id ?? null, 'Job is duplicate', new Date().toISOString().slice(0, 19).replace('T', ' ')])]);
-        }
-      } else {
-        // Nothing written back: do not offer the same rows again in this run.
-        rows.forEach((r) => skipIds.get(country.database).add(r.id));
-      }
+  let remaining = mode === 'drip' ? dripLimit : Infinity;
+  for (let n = 0; n < (mode === 'drip' ? 1 : maxChunks) && remaining > 0; n++) {
+    const rows = await candidates(country.database, Math.min(mode === 'drip' ? dripLimit : chunk, remaining), skipIds.get(country.database));
+    if (!rows.length) break;
+    totals.candidates += rows.length;
+    log(`[${country.database}] chunk ${n + 1}: ${rows.length} candidates`);
+    if (dryRun) {
+      for (const r of rows) log(`  [dry run] ${r.position} @ ${r.company_name} (parser job ${r.id})`);
+      rows.forEach((r) => skipIds.get(country.database).add(r.id));
       remaining -= rows.length;
-      log(`  inserted ${imported.length}, duplicates ${duplicates.length}`);
+      continue;
     }
-  } finally {
-    await conn.end();
+    const logos = await resolveLogos(rows);
+    const jobs = rows.map((r) => {
+      const min = Number(r.salary_min ?? 0) || 0;
+      const max = Number(r.salary_max ?? 0) || 0;
+      return {
+        url: r.url ?? '',
+        category_id: resolveCategoryId(r.category, r.position),
+        country_id: country.id,
+        position: r.position ?? '',
+        company_name: r.company_name ?? '',
+        company_logo: logos.get(r.company_id) ?? '',
+        description: String(r.description ?? '').trim(),
+        salary_min: min,
+        salary_max: max !== min ? max : 0,
+        salary_period: r.salary_period ?? '',
+        currency: country.currency,
+        contract_code: normalizeContract(r.contract),
+        expires: r.expires ? `${r.expires.replace(' ', 'T')}Z` : null,
+      };
+    });
+    const { results } = await api('/internal/import', { body: { jobs } });
+    const imported = [];
+    const duplicates = [];
+    results.forEach((res, i) => {
+      const row = rows[i];
+      if (res.status === 'inserted') {
+        imported.push(row);
+        newUrls.push(`${base}/jobs/${res.id}`);
+      } else if (res.status === 'duplicate') duplicates.push(row);
+      else skipIds.get(country.database).add(row.id);
+    });
+    totals.inserted += imported.length;
+    totals.duplicates += duplicates.length;
+    totals.invalid += results.length - imported.length - duplicates.length;
+    if (writeBackOn) {
+      if (imported.length) await parserApi(country.database, 'ack', imported.map((r) => ({ job_id: r.id })));
+      if (duplicates.length) await parserApi(country.database, 'reject', duplicates.map((r) => ({ job_id: r.id, reason: 'Job is duplicate' })));
+    } else {
+      // Nothing written back: do not offer the same rows again in this run.
+      rows.forEach((r) => skipIds.get(country.database).add(r.id));
+    }
+    remaining -= rows.length;
+    log(`  inserted ${imported.length}, duplicates ${duplicates.length}`);
   }
 }
 
