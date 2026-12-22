@@ -47,8 +47,10 @@ const adClient = showAds ? AD_CLIENT : "";
 const gaRaw = readEnv("GA_MEASUREMENT_ID") ?? "";
 const gaId = /^G-[A-Z0-9]{6,14}$/.test(gaRaw) ? gaRaw : "";
 if (gaRaw && !gaId) console.error(`GA_MEASUREMENT_ID must look like "G-ABCDEFGHIJ", got "${gaRaw}"`);
-// GA_ON_INTERACTION=true: gtag.js and adsbygoogle.js load only after the visitor's first real input, so scripted browsers reach neither.
+// GA_ON_INTERACTION=true: gtag.js loads only after the visitor's first real input, so scripted browsers don't reach it. Off: when the page is idle.
 const gaOnInteraction = readBool("GA_ON_INTERACTION");
+// ADS_ON_INTERACTION=true: adsbygoogle.js waits for that input too. Off: it loads at once, after the server's gate and the guard's browser checks.
+const adsOnInteraction = readBool("ADS_ON_INTERACTION");
 let initialUserType: HeaderUserType = "guest";
 let initialUserImage = "";
 if (!Astro.isPrerendered) {
@@ -66,13 +68,14 @@ if (!Astro.isPrerendered) {
  * The guard script (<script is:inline data-ga> below) is served without comments, so the page doesn't explain its checks to anyone reading it.
  * What it does, in the order of the code:
  * - The guard for Google Analytics 4 (JBP §7.4) and the ads (BOT_TRAFFIC_PLAN §3): one set of checks for both.
- *   Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise). gtag.js and adsbygoogle.js
- *   load only after the visitor's first real input (GA_ON_INTERACTION; when it is off, both on idle), and not at all
- *   for a browser that contradicts its own request: scripted browsers load a page and leave, so they reach neither.
+ *   Consent Mode first (denied in the EEA, UK and Switzerland until the CMP says otherwise). Each script has its own switch:
+ *   gtag.js loads only after the visitor's first real input with GA_ON_INTERACTION (off: on idle); adsbygoogle.js loads
+ *   as soon as the page is parsed, or after that input too with ADS_ON_INTERACTION. Neither loads
+ *   in a browser that contradicts its own request.
  *   The Worker drops this script for requests the gate refuses (packages/traffic/src/gate.ts), and strips the ad slots
  *   when ads are refused; the slots' push calls queue in window.adsbygoogle until the script arrives.
  * - gtag() pushes the arguments object itself, not an array: gtag.js needs it that way.
- * - Ads: only where ad slots are left on the page (an input can come before the body is parsed: then at DOMContentLoaded).
+ * - Ads: only where ad slots are left on the page (from the head the body isn't parsed yet: then at DOMContentLoaded).
  * - A browser that contradicts its own request is a scripted one: automation flag, a User-Agent other than the one the
  *   request carried (the Worker writes it into data-ga-ua), a phone's User-Agent on a desktop platform or without touch,
  *   an iPhone/iPad User-Agent in a Chromium, or a clock at another UTC offset than the request's IP.
@@ -82,7 +85,7 @@ if (!Astro.isPrerendered) {
  *   data-ga-tz): fetched through a home proxy, run in a data centre elsewhere. Offsets, not names, so
  *   neighbouring zones match; an unknown zone skips the check.
  * - A browser whose checks throw (the catch in `fake`) is judged by the checks that ran before.
- * - A visit that passed (the checks and a first real input) loads both at once on its later pages, until 30 minutes
+ * - A visit that passed (the checks and a first real input, never the ads loading on their own) loads both at once on its later pages, until 30 minutes
  *   after its last page view, as the server's visit cookie. sessionStorage: this tab and this host only (a city
  *   subdomain waits for its own first input). The checks above still run on every page.
  * - With sessionStorage blocked there is no remembered pass,
@@ -116,8 +119,8 @@ if (!Astro.isPrerendered) {
     {nextHref ? <link rel="next" href={nextHref} /> : null}
     {jsonLdString ? <script is:inline type="application/ld+json" set:html={jsonLdString} /> : null}
     {(gaId || adClient) && (
-      <script is:inline data-ga={gaId ?? ''} data-wait={gaOnInteraction ? 'input' : 'idle'} data-ad-client={adClient}>
-        const guard = document.currentScript.dataset, gaId = guard.ga, wait = guard.wait, adClient = guard.adClient;
+      <script is:inline data-ga={gaId ?? ''} data-wait={gaOnInteraction ? 'input' : 'idle'} data-ad-client={adClient} data-ads-wait={adsOnInteraction ? 'input' : 'now'}>
+        const guard = document.currentScript.dataset, gaId = guard.ga, wait = guard.wait, adsWait = guard.adsWait, adClient = guard.adClient;
         window.dataLayer = window.dataLayer || [];
         function gtag() { dataLayer.push(arguments); }
         gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied',
@@ -192,17 +195,19 @@ if (!Astro.isPrerendered) {
         if (!fake && passed) {
           remember();
           load();
-        } else if (!fake && wait === 'input') {
-          const inputs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown'];
-          const onInput = function (e) {
-            if (!e.isTrusted) return;
-            inputs.forEach(function (n) { removeEventListener(n, onInput, true); });
-            remember();
-            load();
-          };
-          inputs.forEach(function (n) { addEventListener(n, onInput, { capture: true, passive: true }); });
         } else if (!fake) {
-          addEventListener('load', function () { (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(load); });
+          if (adsWait !== 'input') adsLoad();
+          if (wait !== 'input') addEventListener('load', function () { (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(gaLoad); });
+          if (wait === 'input' || adsWait === 'input') {
+            const inputs = ['pointermove', 'pointerdown', 'wheel', 'touchstart', 'keydown'];
+            const onInput = function (e) {
+              if (!e.isTrusted) return;
+              inputs.forEach(function (n) { removeEventListener(n, onInput, true); });
+              remember();
+              load();
+            };
+            inputs.forEach(function (n) { addEventListener(n, onInput, { capture: true, passive: true }); });
+          }
         }
       </script>
     )}

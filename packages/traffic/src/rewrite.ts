@@ -3,7 +3,7 @@
  * slot; when the gate refuses ads, HTMLRewriter drops them while the page
  * streams:
  *   <div data-ad="top|middle|bottom"> <ins class="adsbygoogle" …> <script>push</script> </div>
- * adsbygoogle.js itself is inserted by the page's guard (Base.astro), after its checks and the visitor's first input,
+ * adsbygoogle.js itself is inserted by the page's guard (Base.astro), after its checks (and the visitor's first input with ADS_ON_INTERACTION),
  * and only when slots are left on the page; the push calls queue until then.
  */
 
