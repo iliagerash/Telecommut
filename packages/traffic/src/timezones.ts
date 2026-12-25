@@ -10,10 +10,11 @@ function countryZones(country: string): string[] {
   if (!zones) {
     zones = [];
     try {
-      const locale = new Intl.Locale('und', { region: country }) as Intl.Locale & { getTimeZones?: () => string[] };
+      const locale = new Intl.Locale('und', { region: country }) as Intl.Locale & { getTimeZones?: () => string[]; timeZones?: string[] };
       const year = new Date().getUTCFullYear();
       const clocks = new Set<string>();
-      for (const timeZone of locale.getTimeZones?.() ?? []) {
+      // Node 22 has the list as a property only.
+      for (const timeZone of locale.getTimeZones?.() ?? locale.timeZones ?? []) {
         // January and July: zones that differ only in summer time are different clocks.
         const format = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' });
         const clock = [0, 6].map((month) => format.formatToParts(Date.UTC(year, month, 1)).find((p) => p.type === 'timeZoneName')?.value).join();
