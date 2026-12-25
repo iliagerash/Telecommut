@@ -1,5 +1,6 @@
 /** The admin's list of accounts (job seekers and employers in one list) and one account's detail. */
 import { boardDb } from "@/lib/admin/db";
+import { textMatch } from "@/lib/text-search";
 
 export type UserType = "all" | "seekers" | "employers" | "banned";
 
@@ -25,8 +26,8 @@ const TYPE_SQL: Record<UserType, string> = {
 };
 
 export async function listUsers(q: string, type: UserType, limit: number, offset: number): Promise<{ rows: UserRow[]; total: number }> {
-  const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-  const where = `${TYPE_SQL[type]} AND (? = '' OR u.email LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\' OR u.company_name LIKE ? ESCAPE '\\')`;
+  const match = q ? textMatch(["u.email", "u.name", "u.company_name"], q) : { sql: "1 = 1", params: [] };
+  const where = `${TYPE_SQL[type]} AND ${match.sql}`;
   const db = boardDb();
   const [list, count] = await db.batch<UserRow & { n: number }>([
     db
@@ -36,8 +37,8 @@ export async function listUsers(q: string, type: UserType, limit: number, offset
                 (SELECT COUNT(*) FROM resumes r WHERE r.user_id = u.id) AS resumes
            FROM auth_users u WHERE ${where} ORDER BY u.created_at DESC, u.id DESC LIMIT ? OFFSET ?`,
       )
-      .bind(q, like, like, like, limit, offset),
-    db.prepare(`SELECT COUNT(*) AS n FROM auth_users u WHERE ${where}`).bind(q, like, like, like),
+      .bind(...match.params, limit, offset),
+    db.prepare(`SELECT COUNT(*) AS n FROM auth_users u WHERE ${where}`).bind(...match.params),
   ]);
   return { rows: list.results as UserRow[], total: Number((count.results[0] as { n?: number } | undefined)?.n ?? 0) };
 }
