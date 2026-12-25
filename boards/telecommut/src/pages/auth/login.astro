@@ -12,6 +12,7 @@ const messages: Record<string, string> = {
   email: "Please enter a valid email address.",
   rate: "Too many attempts. Please try again in a little while.",
   send: "We could not send the email. Please try again.",
+  script: "To get the link, turn on JavaScript in your browser and try again.",
   google: "Google sign-in did not work. Please try again or use your email.",
   banned: "This account has been suspended. Contact support@telecommut.com if you think this is a mistake.",
 };
@@ -31,7 +32,7 @@ const messages: Record<string, string> = {
     ) : null}
     {error && messages[error] ? <p class="mt-5 rounded-xl border border-destructive px-4 py-3 text-sm" role="alert">{messages[error]}</p> : null}
 
-    <form class="mt-5 space-y-3" method="post" action="/auth/email">
+    <form class="mt-5 space-y-3" method="post" action="/auth/email" data-email-link>
       <input type="hidden" name="next" value={next} />
       <input type="text" name="website" value="" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden" />
       <div>
@@ -69,3 +70,24 @@ const messages: Record<string, string> = {
     </p>
   </section>
 </PublicLayout>
+
+<script>
+  // The link is sent only to a post from here (pages/auth/email.ts); the answer says which page to show.
+  const form = document.querySelector<HTMLFormElement>("form[data-email-link]");
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    button.disabled = true;
+    try {
+      const res = await fetch(form.action, { method: "POST", body: new FormData(form), credentials: "same-origin", headers: { accept: "application/json" } });
+      location.href = ((await res.json()) as { location: string }).location;
+    } catch {
+      const query = new URLSearchParams({ error: "send" });
+      const next = new FormData(form).get("next");
+      if (typeof next === "string" && next !== "/") query.set("next", next);
+      location.href = `/auth/login?${query}`;
+    }
+  });
+  // Back from the inbox message (page cache): the button works again.
+  window.addEventListener("pageshow", () => form?.querySelector("button[type=submit]")?.removeAttribute("disabled"));
+</script>

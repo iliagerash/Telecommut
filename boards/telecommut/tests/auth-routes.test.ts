@@ -41,6 +41,30 @@ describe("magic-link auth", () => {
     expect(await auth.peekLoginLink(created.token)).toBeNull();
   });
 
+  it("emails a link only to the page's script, not to a plain form post", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { POST } = await import("../src/pages/auth/email");
+    const post = (headers: Record<string, string>) =>
+      POST({
+        request: new Request("http://localhost:4321/auth/email", {
+          method: "POST",
+          headers: { origin: "http://localhost:4321", ...headers },
+          body: new URLSearchParams({ email: "form@example.com", next: "/app" }),
+        }),
+      } as never) as Promise<Response>;
+    const mailed = () => log.mock.calls.filter(([line]) => String(line).includes("email to form@example.com")).length;
+
+    const plain = await post({});
+    expect(plain.status).toBe(303);
+    expect(plain.headers.get("location")).toBe("/auth/login?error=script&next=%2Fapp");
+    expect(mailed()).toBe(0);
+
+    const script = await post({ accept: "application/json" });
+    expect(await script.json()).toEqual({ location: "/auth/login?sent=1&next=%2Fapp" });
+    expect(mailed()).toBe(1);
+    log.mockRestore();
+  });
+
   it("limits links per email address", async () => {
     const auth = await import("../src/auth");
     for (let i = 0; i < 5; i += 1) {

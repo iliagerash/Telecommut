@@ -8,13 +8,19 @@ import { isHoneypotTripped } from "@/services/security/spam";
 
 export const prerender = false;
 
-function back(params: Record<string, string>, next: string): Response {
+/** Where the sign-in page goes next: the page's script gets the address as JSON, a plain form post is redirected. */
+function backTo(json: boolean, params: Record<string, string>, next: string): Response {
   const query = new URLSearchParams(params);
   if (next && next !== "/") query.set("next", next);
-  return new Response(null, { status: 303, headers: { location: `/auth/login?${query}`, "cache-control": "no-store" } });
+  const location = `/auth/login?${query}`;
+  return json
+    ? new Response(JSON.stringify({ location }), { headers: { "content-type": "application/json", "cache-control": "no-store" } })
+    : new Response(null, { status: 303, headers: { location, "cache-control": "no-store" } });
 }
 
 export const POST: APIRoute = async ({ request }) => {
+  const json = (request.headers.get("accept") ?? "").includes("application/json");
+  const back = (params: Record<string, string>, to: string) => backTo(json, params, to);
   let form: FormData;
   try {
     form = await request.formData();
@@ -26,6 +32,10 @@ export const POST: APIRoute = async ({ request }) => {
   const email = normalizeEmail(form.get("email"));
   if (!email) return back({ error: "email" }, next);
   if (!browserOrigin(request) || isHoneypotTripped(form.get("website"))) return back({ sent: "1" }, next);
+
+  // Only the page's script gets a link sent. Plain form posts are nearly all bots: in December 2026 they used this form to flood
+  // strangers' inboxes, and Gmail began to file our links as spam.
+  if (!json) return back({ error: "script" }, next);
 
   const limiter = (bindings() as unknown as { LOGIN_RATE?: { limit(o: { key: string }): Promise<{ success: boolean }> } }).LOGIN_RATE;
   const ip = request.headers.get("cf-connecting-ip");
