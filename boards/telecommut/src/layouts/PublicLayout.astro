@@ -78,10 +78,10 @@ if (!Astro.isPrerendered) {
  * - Ads: only where ad slots are left on the page (from the head the body isn't parsed yet: then at DOMContentLoaded).
  * - A browser that contradicts its own request is a scripted one: automation flag, a User-Agent other than the one the
  *   request carried (the Worker writes it into data-ga-ua), a phone's User-Agent on a desktop platform or without touch,
- *   an iPhone/iPad User-Agent in a Chromium, or a clock at another UTC offset than the request's IP.
+ *   an iPhone/iPad User-Agent in a Chromium, or a clock at a UTC offset the IP's country doesn't have.
  * - Every iOS browser (Chrome's CriOS included) is WebKit, which has no userAgentData: an iPhone UA with it is a
  *   Chromium emulating one (the "Chicago/Frankfurt 375x812" bot).
- * - The browser's clock at another UTC offset than the request's IP (the Worker writes cf.timezone into
+ * - The browser's clock at a UTC offset the IP's country doesn't have (the Worker writes the country's zones into
  *   data-ga-tz): fetched through a home proxy, run in a data centre elsewhere. Offsets, not names, so
  *   neighbouring zones match; an unknown zone skips the check.
  * - A browser whose checks throw (the catch in `fake`) is judged by the checks that ran before.
@@ -165,8 +165,8 @@ if (!Astro.isPrerendered) {
                 for (let i = 0; i < p.length; i++) if (p[i].type === 'timeZoneName') return p[i].value.replace(/^GMT$/, 'GMT+00:00');
                 return '';
               };
-              const mine = off(Intl.DateTimeFormat().resolvedOptions().timeZone), theirs = off(tz);
-              if (mine && theirs && mine !== theirs) return true;
+              const mine = off(Intl.DateTimeFormat().resolvedOptions().timeZone), theirs = tz.split(',').map(off);
+              if (mine && theirs.indexOf(mine) < 0) return true;
             }
           } catch {
             return false;

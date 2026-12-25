@@ -148,7 +148,7 @@ async function fetchHandler(request: Request, workerEnv: Env, ctx: ExecutionCont
     }
     // Every HTML page, error pages (404, 410) included: they carry the same layout and guard. A refusal drops the guard
     // (GA and ads); otherwise it gets the request's User-Agent and time zone to check in the page.
-    if (response.body) response = tagAnalytics(response, !d.ok, ua, cf.timezone ?? "");
+    if (response.body) response = tagAnalytics(response, !d.ok, ua, cf.timezone ?? "", cf.country ?? "");
     if (!crawler) setCookie = await visitCookie(secret);
   }
 
