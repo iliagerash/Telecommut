@@ -12,9 +12,6 @@
 
 const enc = encodeURIComponent;
 
-export const googleInspectLink = (siteUrl: string, url: string) =>
-  `https://search.google.com/search-console/inspect?resource_id=${enc(siteUrl)}&id=${enc(url)}`;
-
 /** Bing's page takes `urlToInspect` encoded twice. */
 export const bingInspectLink = (siteUrl: string, url: string) =>
   `https://www.bing.com/webmasters/urlinspection?siteUrl=${enc(siteUrl)}&urlToInspect=${enc(enc(url))}`;
@@ -62,11 +59,12 @@ export interface GoogleStatus {
   link: string | null;
 }
 
-export async function googleInspect(serviceJson: string, siteUrl: string, url: string): Promise<GoogleStatus> {
+/** Asks through the page's own host's URL-prefix property (`https://<host>/`). `link` opens the page in Search Console: its id is a code Google issues, so no link can be built from a URL. */
+export async function googleInspect(serviceJson: string, url: string): Promise<GoogleStatus> {
   const res = await fetch('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect', {
     method: 'POST',
     headers: { authorization: `Bearer ${await googleToken(serviceJson)}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ inspectionUrl: url, siteUrl }),
+    body: JSON.stringify({ inspectionUrl: url, siteUrl: `${new URL(url).origin}/` }),
   });
   const body = (await res.json().catch(() => ({}))) as {
     inspectionResult?: { inspectionResultLink?: string; indexStatusResult?: { coverageState?: string; verdict?: string; lastCrawlTime?: string } };

@@ -6,8 +6,8 @@
  * is stamped by the Worker on verified Bingbot visits (seo_pages.bing_crawled_at, lib/edge/crawl-stamps.ts).
  */
 import { bindings, readEnv } from '@/lib/env';
-import { googleInspect } from '@/lib/seo/engines';
-import { liveSite, liveUrl, seoHubs, type Hub } from '@/lib/seo/hubs';
+import { googleInspect, type GoogleStatus } from '@/lib/seo/engines';
+import { liveUrl, seoHubs, type Hub } from '@/lib/seo/hubs';
 
 export const seoEnv = () => ({ DB: bindings().DB, GOOGLE_SERVICE_JSON: readEnv('GOOGLE_SERVICE_JSON') });
 
@@ -53,13 +53,39 @@ async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>) {
   }));
 }
 
+/** A page's row after Google's answer, and after a failed check. */
+const saveStatus = (db: D1Database, path: string, g: GoogleStatus) =>
+  db.prepare('UPDATE seo_pages SET google_state = ?, google_verdict = ?, google_crawled_at = ?, google_link = ?, google_checked_at = ?, google_error = NULL WHERE path = ?')
+    .bind(g.state, g.verdict, g.crawledAt, g.link, iso(), path);
+const saveError = (db: D1Database, path: string, error: string) =>
+  db.prepare('UPDATE seo_pages SET google_checked_at = ?, google_error = ? WHERE path = ?').bind(iso(), error, path);
+
+/**
+ * Checks one hub page now, saves the answer like the nightly run and returns Google's link to the page in Search Console:
+ * the Google link of a page not checked yet on /admin/seo.
+ */
+export async function checkPage(path: string): Promise<string> {
+  const e = seoEnv();
+  if (!e.GOOGLE_SERVICE_JSON) throw new Error('GOOGLE_SERVICE_JSON not set');
+  if (!(await seoHubs()).some((h) => h.path === path)) throw new Error('Not a hub page');
+  await e.DB.prepare('INSERT OR IGNORE INTO seo_pages (path) VALUES (?)').bind(path).run();
+  try {
+    const g = await googleInspect(e.GOOGLE_SERVICE_JSON, liveUrl(path));
+    await saveStatus(e.DB, path, g).run();
+    if (!g.link) throw new Error('Google returned no link');
+    return g.link;
+  } catch (err) {
+    await saveError(e.DB, path, msg(err)).run();
+    throw err;
+  }
+}
+
 export async function refreshSeo(limit = PER_RUN): Promise<Record<string, unknown>> {
   const e = seoEnv();
   if (!e.GOOGLE_SERVICE_JSON) return { skipped: 'GOOGLE_SERVICE_JSON not set' };
   const db = e.DB;
   const hubs = await seoHubs();
   await syncRows(db, hubs);
-  const siteUrl = liveSite();
   const out: Record<string, unknown> = { hubs: hubs.length };
 
   const oldest = async (col: 'google_checked_at', n: number) =>
@@ -104,11 +130,9 @@ export async function refreshSeo(limit = PER_RUN): Promise<Record<string, unknow
       await oldest('google_checked_at', limit.google),
       5,
       async (path) => {
-        const g = await googleInspect(e.GOOGLE_SERVICE_JSON!, siteUrl, liveUrl(path));
-        return db.prepare('UPDATE seo_pages SET google_state = ?, google_verdict = ?, google_crawled_at = ?, google_link = ?, google_checked_at = ?, google_error = NULL WHERE path = ?')
-          .bind(g.state, g.verdict, g.crawledAt, g.link, iso(), path);
+        return saveStatus(db, path, await googleInspect(e.GOOGLE_SERVICE_JSON!, liveUrl(path)));
       },
-      (path, error) => db.prepare('UPDATE seo_pages SET google_checked_at = ?, google_error = ? WHERE path = ?').bind(iso(), error, path),
+      (path, error) => saveError(db, path, error),
     );
   }
 
